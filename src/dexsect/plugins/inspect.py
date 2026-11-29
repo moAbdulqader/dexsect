@@ -1,0 +1,145 @@
+import json
+import time
+from typing import Any, Dict, List, Optional, Set
+
+from ..core.context import PipelineContext
+from ..inspectors.assets_db_inspector import AssetsDbInspector
+from ..inspectors.base import BaseInspector
+from ..inspectors.bundle_inspector import BundleInspector
+from ..inspectors.code_inspector import CodeInspector
+from ..inspectors.dex_inspector import DexInspector
+from ..inspectors.manifest_inspector import ManifestInspector
+from ..inspectors.native_fw_inspector import NativeFwInspector
+from ..inspectors.resources_inspector import ResourcesInspector
+from ..inspectors.scanner_inspector import ScannerInspector
+from ..inspectors.signing_inspector import SigningInspector
+from ..storage.findings_db import FindingsDB
+from .base import BaseAnalysisPlugin
+
+
+def get_registered_inspectors() -> List[BaseInspector]:
+    return [
+        BundleInspector(),
+        SigningInspector(),
+        ManifestInspector(),
+        ResourcesInspector(),
+        DexInspector(),
+        AssetsDbInspector(),
+        CodeInspector(),
+        NativeFwInspector(),
+        ScannerInspector(),
+    ]
+
+
+class InspectPlugin(BaseAnalysisPlugin):
+    name = "inspect"
+    description = "Run catalog-driven static inspectors with live progress and store provenance-backed findings in findings.db"
+
+    def execute(
+        self,
+        ctx: PipelineContext,
+        profile: str = "standard",
+        only_filters: Optional[Set[str]] = None,
+        skip_filters: Optional[Set[str]] = None,
+        unit_filter: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        t0 = time.time()
+        analysis_dir = ctx.state.root / "10_Analysis"
+        analysis_dir.mkdir(parents=True, exist_ok=True)
+        db_path = analysis_dir / "findings.db"
+        summary_path = analysis_dir / "inspection_summary.json"
+
+        only_set = {x.lower() for x in (only_filters or set())}
+        skip_set = {x.lower() for x in (skip_filters or set())}
+
+        units = ctx.state.get_units()
+        if unit_filter:
+            units = [u for u in units if u.unit_id == unit_filter]
+
+        inspectors = [
+            ins for ins in get_registered_inspectors()
+            if ins.is_selected(only_set, skip_set)
+        ]
+
+        ui = ctx.ui
+        owns_ui = not ui.started
+        if owns_ui:
+            ui.start()
+
+        ui.begin_phase("INSPECT", f"INSPECT ({profile.upper()})", "Catalog-Engine", metric_label="Findings")
+        ui.set_meta(
+            input=ctx.cfg.target_path.name,
+            type=ctx.state.data.get("input_kind") or "WORKSPACE",
+            output=str(ctx.state.root),
+            jobs=str(len(inspectors)),
+        )
+        ui.update_stats(total=len(inspectors))
+        ui.push_event("INFO", f"Starting {len(inspectors)} inspector(s) across {len(units)} unit(s)")
+        ui.render()
+
+        db = FindingsDB(db_path)
+        if not only_set and not unit_filter:
+            db.clear_all()
+
+        results_meta: Dict[str, Any] = {}
+        try:
+            for idx, ins in enumerate(inspectors, start=1):
+                ui.reset_task_timer()
+                ui.set_active(
+                    id=f"I{idx:02d}",
+                    name=ins.name,
+                    role="INSPECTOR",
+                    depth=str(len(units)),
+                    hash=profile,
+                    step=ins.description[:44],
+                )
+                ui.push_stream(f"Running {ins.name}: {ins.description}")
+                ui.render()
+
+                if only_set or unit_filter:
+                    db.clear_inspectors_catalog_ids(ins.catalog_ids)
+
+                res = ins.run(ctx, db, units, profile)
+                results_meta[ins.name] = {
+                    "status": res.status,
+                    "duration_sec": res.duration_sec,
+                    "findings_count": res.findings_count,
+                    "summary": res.summary,
+                }
+
+                ui.inc_stat("success")
+                ui.inc_stat("done")
+                ui.inc_stat("files_indexed", res.findings_count)
+                ui.push_event("OK", f"{ins.name}: {res.findings_count} items ({res.duration_sec}s)")
+                ui.render()
+
+            ui.set_active(id="FTS", name="Search Index", role="SQLITE", depth="-", hash="FTS5", step="REBUILD_INDEX")
+            ui.push_stream("Rebuilding SQLite FTS5 full-text search index...")
+            ui.render()
+            db.rebuild_fts()
+
+            payload = {
+                "profile": profile,
+                "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "duration_sec": round(time.time() - t0, 3),
+                "workspace_root": str(ctx.state.root),
+                "db_path": str(db_path),
+                "counts_by_domain": db.counts_by_domain(),
+                "counts_by_catalog": db.counts_by_catalog(),
+                "inspectors": results_meta,
+            }
+            summary_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            ctx.state.data["extensions"]["inspect"] = {
+                "summary_file": str(summary_path),
+                "db_file": str(db_path),
+                "profile": profile,
+                "updated_at": payload["generated_at"],
+            }
+            ctx.state.save()
+            ui.push_event("OK", f"Inspection completed in {payload['duration_sec']}s")
+            ui.render()
+            return payload
+        finally:
+            db.close()
+            if owns_ui:
+                ui.stop()

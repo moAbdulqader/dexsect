@@ -1,0 +1,179 @@
+import json
+import os
+import re
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Dict, List
+
+from ..core.context import ArtifactUnit, PipelineContext
+from ..storage.findings_db import FindingItem, FindingsDB
+from .base import BaseInspector, InspectorResult
+
+
+CLOUD_STRING_KEYS = {
+    "google_api_key", "google_app_id", "firebase_database_url", "project_id",
+    "gcm_defaultSenderId", "google_storage_bucket", "google_crash_reporting_api_key",
+    "default_web_client_id", "facebook_app_id", "fb_login_protocol_scheme",
+    "com.crashlytics.ApiKey", "io.fabric.ApiKey", "sentry_dsn", "appsflyer_dev_key",
+}
+
+
+class ResourcesInspector(BaseInspector):
+    name = "resources"
+    description = "Extract RES-* resource maps/strings/locales and CFG-001..003 cloud/env configs"
+    domains = ["Resources", "Configuration & IDs"]
+    catalog_ids = ["RES-001", "RES-002", "RES-003", "RES-004", "RES-005", "CFG-001", "CFG-002", "CFG-003"]
+
+    def run(
+        self,
+        ctx: PipelineContext,
+        db: FindingsDB,
+        units: List[ArtifactUnit],
+        profile: str,
+    ) -> InspectorResult:
+        t0 = time.time()
+        findings: List[FindingItem] = []
+        summary: Dict[str, Dict] = {}
+
+        for unit in units:
+            dec = Path(unit.decode_dir) if unit.decode_dir else None
+            if not dec or not dec.is_dir():
+                continue
+
+            res_dir = dec / "res"
+            locales: List[str] = []
+            ui_counts = {"layout": 0, "menu": 0, "navigation": 0, "drawable": 0, "font": 0}
+            xml_raw_files: List[str] = []
+            strings_count = 0
+            public_count = 0
+
+            if res_dir.is_dir():
+                for entry in sorted(res_dir.iterdir()):
+                    if not entry.is_dir():
+                        continue
+                    dname = entry.name
+                    if dname.startswith("values-"):
+                        locales.append(dname[7:])
+                    for cat in ui_counts:
+                        if dname == cat or dname.startswith(cat + "-"):
+                            ui_counts[cat] += sum(1 for f in entry.iterdir() if f.is_file())
+                    if dname in ("xml", "raw") or dname.startswith(("xml-", "raw-")):
+                        for f in sorted(entry.iterdir()):
+                            if f.is_file():
+                                rel = f.relative_to(dec).as_posix()
+                                xml_raw_files.append(rel)
+                                findings.append(FindingItem(
+                                    catalog_id="RES-004", domain="Resources", subdomain="Files",
+                                    unit_id=unit.unit_id, layer="resources", title=dname,
+                                    value=rel, file_path=str(f),
+                                ))
+
+                if locales:
+                    findings.append(FindingItem(
+                        catalog_id="RES-003", domain="Resources", subdomain="Qualifiers",
+                        unit_id=unit.unit_id, layer="resources", title="Locales",
+                        value=", ".join(sorted(set(locales))),
+                    ))
+
+                findings.append(FindingItem(
+                    catalog_id="RES-005", domain="Resources", subdomain="UI",
+                    unit_id=unit.unit_id, layer="resources", title="Resource Counts",
+                    value=json.dumps(ui_counts), extra=ui_counts,
+                ))
+
+                # Parse default strings.xml (and values-*/strings.xml in deep mode)
+                sxml_list = [res_dir / "values" / "strings.xml"]
+                if profile == "deep":
+                    sxml_list = sorted(res_dir.glob("values*/strings.xml"))
+                for sxml in sxml_list:
+                    if not sxml.is_file():
+                        continue
+                    try:
+                        root = ET.parse(sxml).getroot()
+                        for el in root.findall("string"):
+                            k = el.attrib.get("name", "")
+                            v = (el.text or "").strip()
+                            if not k:
+                                continue
+                            strings_count += 1
+                            if k in CLOUD_STRING_KEYS or any(tok in k.lower() for tok in ("firebase", "api_key", "client_id", "sentry", "dsn")):
+                                cid = "CFG-001" if ("firebase" in k.lower() or "google" in k.lower() or "gcm" in k.lower()) else "CFG-002"
+                                findings.append(FindingItem(
+                                    catalog_id=cid, domain="Configuration & IDs", subdomain="Cloud/Auth",
+                                    unit_id=unit.unit_id, layer="resources", title=k,
+                                    value=v, file_path=str(sxml),
+                                ))
+                            if profile in ("standard", "deep") and strings_count <= (5000 if profile == "standard" else 50000):
+                                findings.append(FindingItem(
+                                    catalog_id="RES-002", domain="Resources", subdomain="Values",
+                                    unit_id=unit.unit_id, layer="resources", title=k,
+                                    value=v[:500], file_path=str(sxml),
+                                ))
+                    except Exception:
+                        continue
+
+                # public.xml (standard/deep)
+                pub_xml = res_dir / "values" / "public.xml"
+                if profile in ("standard", "deep") and pub_xml.is_file():
+                    try:
+                        proot = ET.parse(pub_xml).getroot()
+                        pub_items = []
+                        for el in proot.findall("public"):
+                            public_count += 1
+                            if profile == "deep" or public_count <= 2000:
+                                pub_items.append(FindingItem(
+                                    catalog_id="RES-001", domain="Resources", subdomain="Compiled",
+                                    unit_id=unit.unit_id, layer="resources",
+                                    title=f"{el.attrib.get('type', '')}/{el.attrib.get('name', '')}",
+                                    value=el.attrib.get("id", ""), file_path=str(pub_xml),
+                                ))
+                        findings.extend(pub_items)
+                    except Exception:
+                        pass
+
+            # Check assets/ and unknown/ for google-services.json, .env, .properties, aws/amplify configs
+            for scan_dir in (dec / "assets", dec / "unknown", res_dir / "raw"):
+                if not scan_dir.is_dir():
+                    continue
+                for f in scan_dir.rglob("*"):
+                    if not f.is_file():
+                        continue
+                    low = f.name.lower()
+                    if low == "google-services.json":
+                        try:
+                            gs = json.loads(f.read_text(encoding="utf-8", errors="replace"))
+                            findings.append(FindingItem(
+                                catalog_id="CFG-001", domain="Configuration & IDs", subdomain="Cloud",
+                                unit_id=unit.unit_id, layer="assets", title="google-services.json",
+                                value=json.dumps(gs.get("project_info", {})), file_path=str(f), extra=gs,
+                            ))
+                        except Exception:
+                            pass
+                    elif low in (".env", "awsconfiguration.json", "amplifyconfiguration.json") or low.endswith(".properties"):
+                        try:
+                            txt = f.read_text(encoding="utf-8", errors="replace")[:4000]
+                            findings.append(FindingItem(
+                                catalog_id="CFG-003", domain="Configuration & IDs", subdomain="Configs",
+                                unit_id=unit.unit_id, layer="assets", title=f.name,
+                                value=txt, file_path=str(f),
+                            ))
+                        except Exception:
+                            pass
+
+            summary[unit.unit_id] = {
+                "locales_count": len(set(locales)),
+                "strings_parsed": strings_count,
+                "public_ids": public_count,
+                "xml_raw_count": len(xml_raw_files),
+                "ui_counts": ui_counts,
+            }
+
+        inserted = db.insert_findings(findings)
+        return InspectorResult(
+            name=self.name,
+            status="COMPLETED",
+            duration_sec=round(time.time() - t0, 3),
+            findings_count=inserted,
+            summary=summary,
+        )

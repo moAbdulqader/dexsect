@@ -1,0 +1,237 @@
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Set, Tuple
+
+from ..core.context import ArtifactUnit, PipelineContext
+from ..storage.findings_db import FindingItem, FindingsDB
+from .base import BaseInspector, InspectorResult
+
+
+PKG_RE = re.compile(r"^\s*package\s+([a-zA-Z0-9_.]+)\s*;")
+TYPE_DECL_RE = re.compile(r"\b(?:public|private|protected|abstract|final|static|\s)*(class|interface|enum|@interface)\s+([A-Za-z0-9_$]+)")
+NATIVE_METHOD_RE = re.compile(r"\bnative\s+[\w.<>\[\],\s]+\s+([A-Za-z0-9_$]+)\s*\([^)]*\)")
+PERM_STR_RE = re.compile(r'"((?:android\.permission|[a-z0-9_]+\.permission)\.[A-Z0-9_]+)"')
+
+CODE_RULES: List[Tuple[str, str, str, str, re.Pattern, str]] = [
+    ("INT-005", "Intents & Deep Links", "Code", "Intent Call", re.compile(r"\bnew\s+Intent\s*\(|\.\s*(?:setAction|setComponent|setClassName)\s*\("), "standard"),
+    ("INT-006", "Intents & Deep Links", "Code", "Intent Extra", re.compile(r'\.\s*(?:putExtra|getStringExtra|getIntExtra|getBooleanExtra)\s*\(\s*"([^"]+)"'), "deep"),
+    ("INT-007", "Intents & Deep Links", "Code", "PendingIntent", re.compile(r"\bPendingIntent\.(?:getActivity|getService|getBroadcast|getForegroundService|getActivities)\s*\("), "standard"),
+    ("NAPI-001", "Network & URLs", "Network APIs", "HTTP Client", re.compile(r"\b(?:OkHttpClient|Retrofit|HttpURLConnection|HttpsURLConnection|Volley|RequestQueue|HttpClient|CronetEngine)\b"), "standard"),
+    ("NAPI-002", "Network & URLs", "Network APIs", "Socket/WebSocket", re.compile(r"\b(?:ServerSocket|DatagramSocket|WebSocketListener|new\s+Socket\s*\()\b"), "standard"),
+    ("NAPI-003", "Network & URLs", "Network APIs", "Proxy/DNS", re.compile(r"\b(?:ProxySelector|InetAddress\.getByName|java\.net\.Proxy)\b"), "deep"),
+    ("REF-001", "Code Intelligence", "Sensitive APIs", "Reflection/DynLoad", re.compile(r"\b(?:Class\.forName|DexClassLoader|PathClassLoader|InMemoryDexClassLoader|BaseDexClassLoader)\b"), "standard"),
+    ("REF-002", "Code Intelligence", "Sensitive APIs", "Native Load", re.compile(r"\bSystem\.(?:loadLibrary|load)\s*\(([^)]+)\)"), "standard"),
+    ("REF-003", "Code Intelligence", "Sensitive APIs", "WebView/JSBridge", re.compile(r"\b(?:addJavascriptInterface|evaluateJavascript|loadUrl)\s*\("), "standard"),
+    ("REF-004", "Code Intelligence", "Sensitive APIs", "Storage/DB API", re.compile(r"\b(?:getSharedPreferences|openOrCreateDatabase|SQLiteDatabase|ContentResolver)\b"), "deep"),
+    ("REF-005", "Code Intelligence", "Sensitive APIs", "Hardware/Sensor", re.compile(r"\b(?:LocationManager|CameraManager|AudioRecord|BluetoothAdapter|ClipboardManager|AccessibilityService)\b"), "standard"),
+    ("REF-006", "Code Intelligence", "Sensitive APIs", "PkgMgr/IPC", re.compile(r"\b(?:getInstalledPackages|getInstalledApplications|queryIntentActivities)\b"), "deep"),
+    ("SEC-003", "Security Indicators", "TLS", "TrustManager/Verifier", re.compile(r"\b(?:X509TrustManager|HostnameVerifier|checkServerTrusted|SSLContext\.getInstance)\b"), "standard"),
+    ("SEC-004", "Security Indicators", "WebView", "WebView Security", re.compile(r"\b(?:setJavaScriptEnabled|setAllowFileAccess|setAllowUniversalAccessFromFileURLs|setWebContentsDebuggingEnabled)\s*\([^)]*\)"), "standard"),
+    ("SEC-005", "Security Indicators", "Crypto", "Crypto API", re.compile(r"\b(?:Cipher\.getInstance|MessageDigest\.getInstance|SecretKeySpec|IvParameterSpec|KeyStore\.getInstance)\s*\(([^)]*)\)"), "standard"),
+    ("SEC-006", "Security Indicators", "Hardening", "Anti-Analysis/Root", re.compile(r"(?:/system/bin/su|/system/xbin/su|com\.noshufou\.android\.su|de\.robv\.android\.xposed|frida-server|isDebuggerConnected|RootBeer|ro\.kernel\.qemu)"), "standard"),
+    ("SEC-007", "Security Indicators", "IPC/Storage", "Serialization", re.compile(r"\bObjectInputStream\b"), "standard"),
+]
+
+
+class CodeInspector(BaseInspector):
+    name = "code"
+    description = "Analyze decompiled Java/Kotlin, Kotlin metadata, JADX recovery gap, and API indicators"
+    domains = ["Code Intelligence", "Permissions", "Intents & Deep Links", "Network & URLs", "Security Indicators"]
+    catalog_ids = [
+        "COD-001", "COD-002", "COD-003", "COD-GAP-001", "KOT-001",
+        "PER-010", "PER-011", "INT-005", "INT-006", "INT-007",
+        "NAPI-001", "NAPI-002", "NAPI-003",
+        "REF-001", "REF-002", "REF-003", "REF-004", "REF-005", "REF-006",
+        "SEC-003", "SEC-004", "SEC-005", "SEC-006", "SEC-007",
+    ]
+
+    def run(
+        self,
+        ctx: PipelineContext,
+        db: FindingsDB,
+        units: List[ArtifactUnit],
+        profile: str,
+    ) -> InspectorResult:
+        t0 = time.time()
+        findings: List[FindingItem] = []
+        summary: Dict[str, Any] = {}
+
+        # Load manifest-declared permissions for PER-011 correlation
+        manifest_perms: Dict[str, Set[str]] = {}
+        for r in db.query_findings(catalog_ids=["PER-001", "PER-006"]):
+            manifest_perms.setdefault(r["unit_id"], set()).add(r["value"])
+
+        for unit in units:
+            java_root = Path(unit.java_dir) if unit.java_dir else None
+            dec = Path(unit.decode_dir) if unit.decode_dir else None
+            src_scan_root = (java_root / "sources") if (java_root and (java_root / "sources").is_dir()) else java_root
+
+            packages: Set[str] = set()
+            type_counts = {"class": 0, "interface": 0, "enum": 0, "@interface": 0}
+            java_rel_classes: Set[str] = set()
+            kotlin_meta_hits = 0
+            kotlin_modules: List[str] = []
+            code_perms_found: Set[str] = set()
+            total_lines = 0
+            scanned_src_cnt = 0
+            last_tick = time.time()
+            rule_hit_caps: Dict[str, int] = {}
+
+            if dec and (dec / "kotlin").is_dir():
+                for km in (dec / "kotlin").rglob("*.kotlin_module"):
+                    kotlin_modules.append(km.relative_to(dec).as_posix())
+                if kotlin_modules:
+                    findings.append(FindingItem(
+                        catalog_id="KOT-001", domain="Code Intelligence", subdomain="Kotlin",
+                        unit_id=unit.unit_id, layer="kotlin", title="Kotlin Modules",
+                        value=f"{len(kotlin_modules)} modules: {', '.join(kotlin_modules[:10])}",
+                    ))
+
+            if src_scan_root and src_scan_root.is_dir():
+                for root, _dirs, files in os.walk(src_scan_root):
+                    for fn in files:
+                        if not fn.endswith((".java", ".kt")):
+                            continue
+                        fp = Path(root) / fn
+                        scanned_src_cnt += 1
+                        if time.time() - last_tick >= 0.3:
+                            last_tick = time.time()
+                            ctx.ui.push_stream(f'Scanning [{scanned_src_cnt}]: {fn}')
+                            ctx.ui.render()
+                        rel_cls = fp.relative_to(src_scan_root).with_suffix("").as_posix()
+                        java_rel_classes.add(rel_cls)
+
+                        try:
+                            text = fp.read_text(encoding="utf-8", errors="ignore")
+                        except OSError:
+                            continue
+
+                        lines = text.splitlines()
+                        total_lines += len(lines)
+                        pkg_name = ""
+                        primary_cls = rel_cls.replace("/", ".")
+
+                        for ln_no, line in enumerate(lines, start=1):
+                            if not pkg_name:
+                                pm = PKG_RE.match(line)
+                                if pm:
+                                    pkg_name = pm.group(1)
+                                    packages.add(pkg_name)
+
+                            if ln_no <= 80:
+                                tm = TYPE_DECL_RE.search(line)
+                                if tm:
+                                    tkind, tname = tm.group(1), tm.group(2)
+                                    type_counts[tkind] = type_counts.get(tkind, 0) + 1
+                                    if profile == "deep":
+                                        findings.append(FindingItem(
+                                            catalog_id="COD-001", domain="Code Intelligence", subdomain="Java/Kotlin",
+                                            unit_id=unit.unit_id, layer="java", title=tkind,
+                                            value=f"{pkg_name}.{tname}" if pkg_name else tname,
+                                            file_path=str(fp), line_no=ln_no, class_name=primary_cls,
+                                        ))
+                                if "@Metadata(" in line:
+                                    kotlin_meta_hits += 1
+
+                            if "native " in line:
+                                nm = NATIVE_METHOD_RE.search(line)
+                                if nm:
+                                    findings.append(FindingItem(
+                                        catalog_id="COD-003", domain="Code Intelligence", subdomain="JNI",
+                                        unit_id=unit.unit_id, layer="java", title=f"native {nm.group(1)}",
+                                        value=line.strip()[:240], file_path=str(fp), line_no=ln_no,
+                                        class_name=primary_cls, method_name=nm.group(1),
+                                    ))
+
+                            if ".permission." in line:
+                                for pm in PERM_STR_RE.finditer(line):
+                                    p_str = pm.group(1)
+                                    code_perms_found.add(p_str)
+                                    findings.append(FindingItem(
+                                        catalog_id="PER-010", domain="Permissions", subdomain="Code",
+                                        unit_id=unit.unit_id, layer="java", title="Code Permission Ref",
+                                        value=p_str, file_path=str(fp), line_no=ln_no, class_name=primary_cls,
+                                    ))
+
+                            for cid, dom, sub, title, rx, min_prof in CODE_RULES:
+                                if min_prof == "deep" and profile != "deep":
+                                    continue
+                                if profile == "fast" and min_prof != "fast":
+                                    continue
+                                # Cap extreme noisy repeats in standard mode
+                                cap = 500 if profile == "standard" else 5000
+                                if rule_hit_caps.get(cid, 0) >= cap:
+                                    continue
+                                m = rx.search(line)
+                                if m:
+                                    rule_hit_caps[cid] = rule_hit_caps.get(cid, 0) + 1
+                                    val = m.group(1) if (m.lastindex and m.group(1)) else m.group(0)
+                                    findings.append(FindingItem(
+                                        catalog_id=cid, domain=dom, subdomain=sub,
+                                        unit_id=unit.unit_id, layer="java", title=title,
+                                        value=f"{val.strip()}  |  {line.strip()[:160]}",
+                                        file_path=str(fp), line_no=ln_no, class_name=primary_cls,
+                                    ))
+
+                findings.append(FindingItem(
+                    catalog_id="COD-002", domain="Code Intelligence", subdomain="Java/Kotlin",
+                    unit_id=unit.unit_id, layer="java", title="Code Scale Stats",
+                    value=f"packages={len(packages)}, files={len(java_rel_classes)}, lines={total_lines}, types={type_counts}",
+                    extra={"packages": len(packages), "files": len(java_rel_classes), "lines": total_lines, "types": type_counts},
+                ))
+                if kotlin_meta_hits > 0:
+                    findings.append(FindingItem(
+                        catalog_id="KOT-001", domain="Code Intelligence", subdomain="Kotlin",
+                        unit_id=unit.unit_id, layer="java", title="Kotlin @Metadata Classes",
+                        value=str(kotlin_meta_hits),
+                    ))
+
+            # PER-011: Permissions in code not declared in manifest
+            declared = manifest_perms.get(unit.unit_id, set())
+            for cp in sorted(code_perms_found - declared):
+                findings.append(FindingItem(
+                    catalog_id="PER-011", domain="Permissions", subdomain="Code",
+                    unit_id=unit.unit_id, layer="java", title="Undeclared Code Permission",
+                    value=cp,
+                ))
+
+            # COD-GAP-001: Smali classes missing from JADX
+            missing_from_jadx: List[str] = []
+            if dec and dec.is_dir() and java_rel_classes:
+                for sdir in dec.iterdir():
+                    if not (sdir.is_dir() and sdir.name.startswith("smali")):
+                        continue
+                    for root, _dirs, files in os.walk(sdir):
+                        for fn in files:
+                            if not fn.endswith(".smali") or "$" in fn:
+                                continue
+                            rel_s = (Path(root) / fn).relative_to(sdir).with_suffix("").as_posix()
+                            if rel_s not in java_rel_classes:
+                                missing_from_jadx.append(rel_s.replace("/", "."))
+
+                if missing_from_jadx:
+                    for cls in sorted(missing_from_jadx)[:200]:
+                        findings.append(FindingItem(
+                            catalog_id="COD-GAP-001", domain="Code Intelligence", subdomain="Recovery",
+                            unit_id=unit.unit_id, layer="smali", title="Missing from JADX",
+                            value=cls, class_name=cls,
+                        ))
+
+            summary[unit.unit_id] = {
+                "packages": len(packages),
+                "source_files": len(java_rel_classes),
+                "total_lines": total_lines,
+                "jadx_missing_classes": len(missing_from_jadx),
+                "kotlin_metadata_classes": kotlin_meta_hits,
+            }
+
+        inserted = db.insert_findings(findings)
+        return InspectorResult(
+            name=self.name,
+            status="COMPLETED",
+            duration_sec=round(time.time() - t0, 3),
+            findings_count=inserted,
+            summary=summary,
+        )

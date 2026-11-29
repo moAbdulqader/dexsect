@@ -1,0 +1,3876 @@
+{
+  "catalog_version": "1.0.0",
+  "schema": "dexsect-extraction-catalog-v1",
+  "total_items": 152,
+  "items": [
+    {
+      "id": "APP-001",
+      "name": "Package Name",
+      "domain": "Application Identity",
+      "subdomain": "Core",
+      "description": "Application package identifier from manifest root.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-002",
+      "name": "Application Label",
+      "domain": "Application Identity",
+      "subdomain": "Core",
+      "description": "Resolved application display label or resource reference.",
+      "source_files": [
+        "AndroidManifest.xml",
+        "res/values/strings.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-003",
+      "name": "Version Name",
+      "domain": "Application Identity",
+      "subdomain": "Core",
+      "description": "Human-readable versionName string.",
+      "source_files": [
+        "AndroidManifest.xml",
+        "apktool.yml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-004",
+      "name": "Version Code",
+      "domain": "Application Identity",
+      "subdomain": "Core",
+      "description": "Integer versionCode build identifier.",
+      "source_files": [
+        "AndroidManifest.xml",
+        "apktool.yml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-005",
+      "name": "Min SDK Version",
+      "domain": "Application Identity",
+      "subdomain": "SDK",
+      "description": "Minimum Android API level declared.",
+      "source_files": [
+        "AndroidManifest.xml",
+        "apktool.yml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-006",
+      "name": "Target SDK Version",
+      "domain": "Application Identity",
+      "subdomain": "SDK",
+      "description": "Target Android API level declared.",
+      "source_files": [
+        "AndroidManifest.xml",
+        "apktool.yml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-007",
+      "name": "Compile SDK Version",
+      "domain": "Application Identity",
+      "subdomain": "SDK",
+      "description": "Compile SDK version / platformBuildVersionCode if present.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-008",
+      "name": "Application Class",
+      "domain": "Application Identity",
+      "subdomain": "Application",
+      "description": "Custom android.app.Application subclass name.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-009",
+      "name": "Process Name",
+      "domain": "Application Identity",
+      "subdomain": "Application",
+      "description": "Application-level android:process attribute.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-010",
+      "name": "Shared User ID",
+      "domain": "Application Identity",
+      "subdomain": "Application",
+      "description": "Manifest sharedUserId attribute.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-011",
+      "name": "Shared User Label",
+      "domain": "Application Identity",
+      "subdomain": "Application",
+      "description": "Manifest sharedUserLabel attribute.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-012",
+      "name": "Install Location",
+      "domain": "Application Identity",
+      "subdomain": "Manifest",
+      "description": "Manifest android:installLocation attribute.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-013",
+      "name": "Debuggable Flag",
+      "domain": "Application Identity",
+      "subdomain": "Flags",
+      "description": "Application android:debuggable attribute.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-014",
+      "name": "Allow Backup Flag",
+      "domain": "Application Identity",
+      "subdomain": "Flags",
+      "description": "Application android:allowBackup attribute.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-015",
+      "name": "Full Backup Content",
+      "domain": "Application Identity",
+      "subdomain": "Flags",
+      "description": "Reference to fullBackupContent XML rule file.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-016",
+      "name": "Data Extraction Rules",
+      "domain": "Application Identity",
+      "subdomain": "Flags",
+      "description": "Reference to Android 12+ dataExtractionRules XML.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-017",
+      "name": "Uses Cleartext Traffic",
+      "domain": "Application Identity",
+      "subdomain": "Flags",
+      "description": "Application android:usesCleartextTraffic attribute.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-018",
+      "name": "Supports RTL & Large Heap",
+      "domain": "Application Identity",
+      "subdomain": "Flags",
+      "description": "Application supportsRtl and largeHeap attributes.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-019",
+      "name": "MultiDex Indicators",
+      "domain": "Application Identity",
+      "subdomain": "Runtime",
+      "description": "Multiple classes*.dex files or MultiDexApplication usage.",
+      "source_files": [
+        "APK ZIP",
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "zip_header",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-020",
+      "name": "Application Meta-Data",
+      "domain": "Application Identity",
+      "subdomain": "Application",
+      "description": "All <meta-data> name/value/resource entries under <application>.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-021",
+      "name": "Theme & Icon References",
+      "domain": "Application Identity",
+      "subdomain": "UI",
+      "description": "Application android:theme, icon, and roundIcon references.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "APP-022",
+      "name": "Network Security Config Ref",
+      "domain": "Application Identity",
+      "subdomain": "Flags",
+      "description": "Application android:networkSecurityConfig reference.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SIG-001",
+      "name": "Signature Certificate Files",
+      "domain": "Signing & Integrity",
+      "subdomain": "Certificates",
+      "description": "Certificate files under META-INF/ (.RSA, .DSA, .EC).",
+      "source_files": [
+        "APK ZIP"
+      ],
+      "extraction_type": "direct",
+      "method": "zip_list",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SIG-002",
+      "name": "Certificate Subject & Issuer",
+      "domain": "Signing & Integrity",
+      "subdomain": "Certificates",
+      "description": "X.509 Subject DN and Issuer DN parsed from signing cert.",
+      "source_files": [
+        "META-INF/*.RSA"
+      ],
+      "extraction_type": "direct",
+      "method": "cert_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SIG-003",
+      "name": "Certificate Serial & Validity",
+      "domain": "Signing & Integrity",
+      "subdomain": "Certificates",
+      "description": "Serial number, NotBefore, and NotAfter timestamps.",
+      "source_files": [
+        "META-INF/*.RSA"
+      ],
+      "extraction_type": "direct",
+      "method": "cert_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SIG-004",
+      "name": "Certificate Fingerprints",
+      "domain": "Signing & Integrity",
+      "subdomain": "Certificates",
+      "description": "SHA-256 and SHA-1 fingerprints of the signing certificate.",
+      "source_files": [
+        "META-INF/*.RSA"
+      ],
+      "extraction_type": "direct",
+      "method": "cert_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SIG-005",
+      "name": "Signature Algorithm & Key Size",
+      "domain": "Signing & Integrity",
+      "subdomain": "Certificates",
+      "description": "Signing algorithm (e.g., SHA256withRSA) and public key size.",
+      "source_files": [
+        "META-INF/*.RSA"
+      ],
+      "extraction_type": "direct",
+      "method": "cert_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SIG-006",
+      "name": "Debug / Known TestKey Indicator",
+      "domain": "Signing & Integrity",
+      "subdomain": "Certificates",
+      "description": "Factual match for CN=Android Debug or AOSP testkey subject.",
+      "source_files": [
+        "META-INF/*.RSA"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SIG-007",
+      "name": "APK Signature Scheme Markers",
+      "domain": "Signing & Integrity",
+      "subdomain": "Integrity",
+      "description": "APK Signing Block v2/v3 magic presence and v1 JAR files.",
+      "source_files": [
+        "APK ZIP"
+      ],
+      "extraction_type": "direct",
+      "method": "binary_scan",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PER-001",
+      "name": "Requested Permissions",
+      "domain": "Permissions",
+      "subdomain": "Manifest",
+      "description": "All <uses-permission> declarations.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PER-002",
+      "name": "Duplicate Permissions Across Units",
+      "domain": "Permissions",
+      "subdomain": "Manifest",
+      "description": "Permissions repeated within a manifest or across splits/embedded APKs.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "standard",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PER-003",
+      "name": "Custom Defined Permissions",
+      "domain": "Permissions",
+      "subdomain": "Manifest",
+      "description": "All <permission> tags defined by the app.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PER-004",
+      "name": "Custom Permission Protection Levels",
+      "domain": "Permissions",
+      "subdomain": "Manifest",
+      "description": "android:protectionLevel for each custom permission.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PER-005",
+      "name": "Permission Groups & Trees",
+      "domain": "Permissions",
+      "subdomain": "Manifest",
+      "description": "<permission-group> and <permission-tree> declarations.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PER-006",
+      "name": "SDK 23 Permissions",
+      "domain": "Permissions",
+      "subdomain": "Manifest",
+      "description": "All <uses-permission-sdk-23> declarations.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PER-007",
+      "name": "Permission Flags & MaxSdkVersion",
+      "domain": "Permissions",
+      "subdomain": "Manifest",
+      "description": "usesPermissionFlags (e.g. neverForLocation) and maxSdkVersion attributes.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PER-008",
+      "name": "Component Enforced Permissions",
+      "domain": "Permissions",
+      "subdomain": "Manifest",
+      "description": "android:permission attributes restricting Activities/Services/Receivers/Providers.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PER-009",
+      "name": "Provider Read/Write/Grant Permissions",
+      "domain": "Permissions",
+      "subdomain": "Manifest",
+      "description": "readPermission, writePermission, and grantUriPermissions attributes.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PER-010",
+      "name": "Permission Strings in Code",
+      "domain": "Permissions",
+      "subdomain": "Code",
+      "description": "android.permission.* or custom permission strings referenced in Java/Smali.",
+      "source_files": [
+        "04_Java_Src",
+        "smali*"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "class",
+        "method",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PER-011",
+      "name": "Undeclared Code Permissions",
+      "domain": "Permissions",
+      "subdomain": "Code",
+      "description": "Permission strings found in code/resources not declared in Manifest.",
+      "source_files": [
+        "04_Java_Src",
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "standard",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PER-012",
+      "name": "Permission References in Resources",
+      "domain": "Permissions",
+      "subdomain": "Resources",
+      "description": "Permission string references inside XML resources.",
+      "source_files": [
+        "res/"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_scan",
+      "profile": "standard",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "ACT-001",
+      "name": "All Activities",
+      "domain": "Components",
+      "subdomain": "Activities",
+      "description": "All <activity> and <activity-alias> declarations.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "ACT-002",
+      "name": "Activity Target & Alias Mapping",
+      "domain": "Components",
+      "subdomain": "Activities",
+      "description": "Class names and targetActivity mappings for aliases.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "ACT-003",
+      "name": "Main Launcher Activities",
+      "domain": "Components",
+      "subdomain": "Activities",
+      "description": "Activities matching ACTION_MAIN + CATEGORY_LAUNCHER.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "ACT-004",
+      "name": "Exported Activities",
+      "domain": "Components",
+      "subdomain": "Activities",
+      "description": "Explicitly or implicitly exported activities.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "ACT-005",
+      "name": "Unprotected Exported Activities",
+      "domain": "Components",
+      "subdomain": "Activities",
+      "description": "Exported activities without an android:permission guard.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "ACT-006",
+      "name": "Enabled / Disabled Activities",
+      "domain": "Components",
+      "subdomain": "Activities",
+      "description": "Activities filtered by android:enabled true/false.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "ACT-007",
+      "name": "Activity Intent Filters",
+      "domain": "Components",
+      "subdomain": "Activities",
+      "description": "Actions, categories, and data specs per activity.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "ACT-008",
+      "name": "Activity LaunchMode & TaskAffinity",
+      "domain": "Components",
+      "subdomain": "Activities",
+      "description": "launchMode, taskAffinity, allowTaskReparenting, and documentLaunchMode.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "ACT-009",
+      "name": "Activity UI & Config Attributes",
+      "domain": "Components",
+      "subdomain": "Activities",
+      "description": "theme, configChanges, parentActivityName, and screenOrientation.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "ACT-010",
+      "name": "Activity Required Permissions",
+      "domain": "Components",
+      "subdomain": "Activities",
+      "description": "android:permission guarding each activity.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SRV-001",
+      "name": "All Services",
+      "domain": "Components",
+      "subdomain": "Services",
+      "description": "All <service> declarations and class names.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SRV-002",
+      "name": "Exported & Unprotected Services",
+      "domain": "Components",
+      "subdomain": "Services",
+      "description": "Exported services and whether permission-guarded.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SRV-003",
+      "name": "Enabled / Disabled Services",
+      "domain": "Components",
+      "subdomain": "Services",
+      "description": "Services android:enabled state.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SRV-004",
+      "name": "Service Intent Filters & Actions",
+      "domain": "Components",
+      "subdomain": "Services",
+      "description": "Intent-filters and actions declared on services.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SRV-005",
+      "name": "Service Permissions",
+      "domain": "Components",
+      "subdomain": "Services",
+      "description": "android:permission attributes on services.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SRV-006",
+      "name": "Foreground Service Types",
+      "domain": "Components",
+      "subdomain": "Services",
+      "description": "android:foregroundServiceType declarations.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SRV-007",
+      "name": "Isolated & Process Attributes",
+      "domain": "Components",
+      "subdomain": "Services",
+      "description": "isolatedProcess, useAppZygote, and process names.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SRV-008",
+      "name": "Service Meta-Data",
+      "domain": "Components",
+      "subdomain": "Services",
+      "description": "<meta-data> entries under each service.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "REC-001",
+      "name": "All Broadcast Receivers",
+      "domain": "Components",
+      "subdomain": "Receivers",
+      "description": "All <receiver> declarations and class names.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "REC-002",
+      "name": "Exported & Unprotected Receivers",
+      "domain": "Components",
+      "subdomain": "Receivers",
+      "description": "Exported receivers and permission guard status.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "REC-003",
+      "name": "Enabled / Disabled Receivers",
+      "domain": "Components",
+      "subdomain": "Receivers",
+      "description": "Receivers android:enabled state.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "REC-004",
+      "name": "Receiver Intent Filters & Actions",
+      "domain": "Components",
+      "subdomain": "Receivers",
+      "description": "Intent-filters, actions, categories, and schemes.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "REC-005",
+      "name": "Receiver Permissions & Meta-Data",
+      "domain": "Components",
+      "subdomain": "Receivers",
+      "description": "android:permission and <meta-data> entries.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PRO-001",
+      "name": "All Content Providers",
+      "domain": "Components",
+      "subdomain": "Providers",
+      "description": "All <provider> declarations and class names.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PRO-002",
+      "name": "Provider Authorities",
+      "domain": "Components",
+      "subdomain": "Providers",
+      "description": "android:authorities strings.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PRO-003",
+      "name": "Exported & Unprotected Providers",
+      "domain": "Components",
+      "subdomain": "Providers",
+      "description": "Exported providers and permission status.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PRO-004",
+      "name": "Enabled / Disabled Providers",
+      "domain": "Components",
+      "subdomain": "Providers",
+      "description": "Providers android:enabled and initOrder attributes.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PRO-005",
+      "name": "Provider Permission Matrix",
+      "domain": "Components",
+      "subdomain": "Providers",
+      "description": "permission, readPermission, writePermission, grantUriPermissions.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PRO-006",
+      "name": "Provider URI Path Permissions",
+      "domain": "Components",
+      "subdomain": "Providers",
+      "description": "<path-permission> and <grant-uri-permission> patterns.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "PRO-007",
+      "name": "Provider Meta-Data & FileProvider Paths",
+      "domain": "Components",
+      "subdomain": "Providers",
+      "description": "Provider <meta-data> and linked res/xml FileProvider paths.",
+      "source_files": [
+        "AndroidManifest.xml",
+        "res/xml/*.xml"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "INT-001",
+      "name": "Manifest Intent Actions & Categories",
+      "domain": "Intents & Deep Links",
+      "subdomain": "Manifest",
+      "description": "Unique actions and categories across all manifest components.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "INT-002",
+      "name": "Custom URL Schemes",
+      "domain": "Intents & Deep Links",
+      "subdomain": "Deep Links",
+      "description": "Non-http/https schemes declared in <data android:scheme>.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "INT-003",
+      "name": "Deep Link Hosts, Ports & Paths",
+      "domain": "Intents & Deep Links",
+      "subdomain": "Deep Links",
+      "description": "scheme/host/port/path/pathPrefix/pathPattern/mimeType tuples.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "INT-004",
+      "name": "App Links & AutoVerify Domains",
+      "domain": "Intents & Deep Links",
+      "subdomain": "App Links",
+      "description": "HTTP/HTTPS intent-filters with android:autoVerify=true.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "INT-005",
+      "name": "Intent Calls in Java/Smali",
+      "domain": "Intents & Deep Links",
+      "subdomain": "Code",
+      "description": "Explicit/implicit Intent constructions and setAction/setComponent calls.",
+      "source_files": [
+        "04_Java_Src",
+        "smali*"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "class",
+        "method",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "INT-006",
+      "name": "Intent Extra Keys",
+      "domain": "Intents & Deep Links",
+      "subdomain": "Code",
+      "description": "Keys passed to putExtra/get*Extra calls.",
+      "source_files": [
+        "04_Java_Src"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "deep",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "class",
+        "method",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "INT-007",
+      "name": "PendingIntent Usages",
+      "domain": "Intents & Deep Links",
+      "subdomain": "Code",
+      "description": "PendingIntent.getActivity/getService/getBroadcast/getForegroundService calls.",
+      "source_files": [
+        "04_Java_Src",
+        "smali*"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "class",
+        "method",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "URL-001",
+      "name": "HTTP / HTTPS URLs",
+      "domain": "Network & URLs",
+      "subdomain": "URLs",
+      "description": "All http:// and https:// URLs tagged by source layer (java/smali/native/assets/res/framework).",
+      "source_files": [
+        "04_Java_Src",
+        "smali*",
+        "assets",
+        "res",
+        "06_Native_Libs",
+        "05_Frameworks"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "layer",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "URL-002",
+      "name": "WebSocket URLs (ws/wss)",
+      "domain": "Network & URLs",
+      "subdomain": "URLs",
+      "description": "All ws:// and wss:// URLs across all layers.",
+      "source_files": [
+        "all_text_and_strings"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "URL-003",
+      "name": "FTP & Other Standard URLs",
+      "domain": "Network & URLs",
+      "subdomain": "URLs",
+      "description": "ftp://, rtsp://, rtmp://, file://, content:// URIs.",
+      "source_files": [
+        "all_text_and_strings"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "URL-004",
+      "name": "Custom Scheme URIs in Code/Assets",
+      "domain": "Network & URLs",
+      "subdomain": "URLs",
+      "description": "Non-standard scheme:// URIs discovered in code or configs.",
+      "source_files": [
+        "all_text_and_strings"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NET-001",
+      "name": "Domains & Subdomains",
+      "domain": "Network & URLs",
+      "subdomain": "Hosts",
+      "description": "Unique hostnames and domains extracted from URLs and host strings.",
+      "source_files": [
+        "URLs",
+        "all_text_and_strings"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NET-002",
+      "name": "IPv4 Addresses & IP:Port",
+      "domain": "Network & URLs",
+      "subdomain": "Hosts",
+      "description": "IPv4 addresses and IP:Port endpoints found across layers.",
+      "source_files": [
+        "all_text_and_strings"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NET-003",
+      "name": "IPv6 Addresses",
+      "domain": "Network & URLs",
+      "subdomain": "Hosts",
+      "description": "IPv6 literal addresses found in configs/code.",
+      "source_files": [
+        "all_text_and_strings"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "deep",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NET-004",
+      "name": "Email Addresses",
+      "domain": "Network & URLs",
+      "subdomain": "Identifiers",
+      "description": "Email strings extracted from code, manifest, configs, and native libs.",
+      "source_files": [
+        "all_text_and_strings"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NAPI-001",
+      "name": "HTTP Client Libraries & Usage",
+      "domain": "Network & URLs",
+      "subdomain": "Network APIs",
+      "description": "References to OkHttp, Retrofit, Volley, HttpURLConnection, Ktor, Cronet.",
+      "source_files": [
+        "04_Java_Src",
+        "smali*"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NAPI-002",
+      "name": "WebSocket & Raw Socket APIs",
+      "domain": "Network & URLs",
+      "subdomain": "Network APIs",
+      "description": "References to java.net.Socket, ServerSocket, DatagramSocket, WebSocket.",
+      "source_files": [
+        "04_Java_Src"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NAPI-003",
+      "name": "Proxy & DNS API References",
+      "domain": "Network & URLs",
+      "subdomain": "Network APIs",
+      "description": "ProxySelector, java.net.Proxy, InetAddress/Dns references.",
+      "source_files": [
+        "04_Java_Src"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "deep",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "COD-001",
+      "name": "Package & Class Inventory",
+      "domain": "Code Intelligence",
+      "subdomain": "Java/Kotlin",
+      "description": "Package hierarchy, classes, interfaces, enums, and file mapping.",
+      "source_files": [
+        "04_Java_Src"
+      ],
+      "extraction_type": "direct",
+      "method": "source_scan",
+      "profile": "standard",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "package",
+        "class",
+        "file"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "COD-002",
+      "name": "Code Scale Statistics",
+      "domain": "Code Intelligence",
+      "subdomain": "Java/Kotlin",
+      "description": "Counts of packages, classes, interfaces, enums, and source lines.",
+      "source_files": [
+        "04_Java_Src"
+      ],
+      "extraction_type": "direct",
+      "method": "source_scan",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "COD-003",
+      "name": "Native Method Declarations",
+      "domain": "Code Intelligence",
+      "subdomain": "JNI",
+      "description": "All Java/Kotlin 'native' method signatures and declaring classes.",
+      "source_files": [
+        "04_Java_Src",
+        "smali*"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "class",
+        "method",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "COD-GAP-001",
+      "name": "Smali vs JADX Recovery Gap",
+      "domain": "Code Intelligence",
+      "subdomain": "Recovery",
+      "description": "Classes present in smali*/ missing or stubbed in 04_Java_Src.",
+      "source_files": [
+        "smali*",
+        "04_Java_Src"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "KOT-001",
+      "name": "Kotlin Metadata & Modules",
+      "domain": "Code Intelligence",
+      "subdomain": "Kotlin",
+      "description": "kotlin_module descriptors and @Metadata class annotations.",
+      "source_files": [
+        "kotlin/",
+        "04_Java_Src"
+      ],
+      "extraction_type": "direct",
+      "method": "source_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "REF-001",
+      "name": "Reflection & Dynamic Loading",
+      "domain": "Code Intelligence",
+      "subdomain": "Sensitive APIs",
+      "description": "Class.forName, Method.invoke, DexClassLoader, PathClassLoader, InMemoryDexClassLoader.",
+      "source_files": [
+        "04_Java_Src",
+        "smali*"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "REF-002",
+      "name": "JNI Library Loading Calls",
+      "domain": "Code Intelligence",
+      "subdomain": "Sensitive APIs",
+      "description": "System.loadLibrary and System.load call sites and library names.",
+      "source_files": [
+        "04_Java_Src",
+        "smali*"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "REF-003",
+      "name": "WebView Usage & JS Interfaces",
+      "domain": "Code Intelligence",
+      "subdomain": "Sensitive APIs",
+      "description": "WebView instances and addJavascriptInterface call sites.",
+      "source_files": [
+        "04_Java_Src"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "REF-004",
+      "name": "Storage & Database APIs",
+      "domain": "Code Intelligence",
+      "subdomain": "Sensitive APIs",
+      "description": "SharedPreferences, SQLiteDatabase, Room, FileOutputStream, ContentResolver.",
+      "source_files": [
+        "04_Java_Src"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "deep",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "REF-005",
+      "name": "Hardware & Sensor APIs",
+      "domain": "Code Intelligence",
+      "subdomain": "Sensitive APIs",
+      "description": "LocationManager, Camera, AudioRecord, Bluetooth, Clipboard, AccessibilityService.",
+      "source_files": [
+        "04_Java_Src"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "REF-006",
+      "name": "PackageManager & IPC APIs",
+      "domain": "Code Intelligence",
+      "subdomain": "Sensitive APIs",
+      "description": "getInstalledPackages, queryIntentActivities, startActivity, sendBroadcast.",
+      "source_files": [
+        "04_Java_Src"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "deep",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "DEX-001",
+      "name": "DEX File Inventory & Versions",
+      "domain": "DEX & Smali",
+      "subdomain": "DEX Header",
+      "description": "Names, sizes, and DEX header magic version (035/037/039) from APK ZIP.",
+      "source_files": [
+        "APK ZIP"
+      ],
+      "extraction_type": "direct",
+      "method": "binary_header",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "DEX-002",
+      "name": "DEX Structural Header Counts",
+      "domain": "DEX & Smali",
+      "subdomain": "DEX Header",
+      "description": "string_ids_size, type_ids_size, method_ids_size, class_defs_size from DEX headers.",
+      "source_files": [
+        "APK ZIP"
+      ],
+      "extraction_type": "direct",
+      "method": "binary_header",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "DEX-003",
+      "name": "Smali Directory & File Stats",
+      "domain": "DEX & Smali",
+      "subdomain": "Smali",
+      "description": "Smali dex roots (smali, smali_classes2...) and .smali class counts.",
+      "source_files": [
+        "smali*"
+      ],
+      "extraction_type": "direct",
+      "method": "dir_scan",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "DEX-004",
+      "name": "Smali Sensitive API Invocations",
+      "domain": "DEX & Smali",
+      "subdomain": "Smali",
+      "description": "Direct invoke-* calls in Smali for classes missing from JADX.",
+      "source_files": [
+        "smali*"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "deep",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "STR-001",
+      "name": "Indexed Static Strings (FTS5)",
+      "domain": "Strings & Constants",
+      "subdomain": "All Layers",
+      "description": "Searchable static strings indexed with source layer & file path in findings.db.",
+      "source_files": [
+        "04_Java_Src",
+        "assets",
+        "res",
+        "06_Native_Libs",
+        "05_Frameworks"
+      ],
+      "extraction_type": "direct",
+      "method": "chunked_scan",
+      "profile": "deep",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "STR-002",
+      "name": "Base64-Encoded Candidates",
+      "domain": "Strings & Constants",
+      "subdomain": "Patterns",
+      "description": "High-entropy/valid Base64 candidate strings across layers.",
+      "source_files": [
+        "all_text_and_strings"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "STR-003",
+      "name": "Hex & UUID Identifiers",
+      "domain": "Strings & Constants",
+      "subdomain": "Patterns",
+      "description": "Long hex strings (32+ chars) and UUID literals.",
+      "source_files": [
+        "all_text_and_strings"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "deep",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "STR-004",
+      "name": "Embedded File Path Strings",
+      "domain": "Strings & Constants",
+      "subdomain": "Patterns",
+      "description": "Unix/Android path literals (/data/data/, /sdcard/, /proc/, /system/).",
+      "source_files": [
+        "all_text_and_strings"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "RES-001",
+      "name": "Public Resource ID Map",
+      "domain": "Resources",
+      "subdomain": "Compiled",
+      "description": "Resource types, names, and hex IDs from res/values/public.xml.",
+      "source_files": [
+        "res/values/public.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "standard",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "RES-002",
+      "name": "String & Array Resources",
+      "domain": "Resources",
+      "subdomain": "Values",
+      "description": "Key/value pairs from res/values*/strings.xml and arrays.xml.",
+      "source_files": [
+        "res/values*/strings.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "RES-003",
+      "name": "Localization Languages",
+      "domain": "Resources",
+      "subdomain": "Qualifiers",
+      "description": "Detected locale qualifiers (values-ar, values-fr, etc.).",
+      "source_files": [
+        "res/"
+      ],
+      "extraction_type": "direct",
+      "method": "dir_scan",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "RES-004",
+      "name": "XML Config & Raw Resources",
+      "domain": "Resources",
+      "subdomain": "Files",
+      "description": "Inventory of res/xml/*.xml and res/raw/* files.",
+      "source_files": [
+        "res/xml",
+        "res/raw"
+      ],
+      "extraction_type": "direct",
+      "method": "dir_scan",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "RES-005",
+      "name": "Layouts, Menus & Navigation Graphs",
+      "domain": "Resources",
+      "subdomain": "UI",
+      "description": "Counts and paths of layout, menu, navigation, drawable, and font files.",
+      "source_files": [
+        "res/"
+      ],
+      "extraction_type": "direct",
+      "method": "dir_scan",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "AST-001",
+      "name": "Complete File Tree Index",
+      "domain": "Assets & Files",
+      "subdomain": "Inventory",
+      "description": "Paths, sizes, extensions, and directory breakdown across workspace.",
+      "source_files": [
+        "08_Inventory/files.tsv"
+      ],
+      "extraction_type": "direct",
+      "method": "tsv_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "AST-002",
+      "name": "Binary & Asset Hashes & Magic",
+      "domain": "Assets & Files",
+      "subdomain": "Signatures",
+      "description": "SHA-256 and magic-byte signature verification for assets/raw/unknown/libs.",
+      "source_files": [
+        "assets/",
+        "res/raw/",
+        "unknown/"
+      ],
+      "extraction_type": "direct",
+      "method": "binary_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "AST-003",
+      "name": "Duplicate Files by SHA-256",
+      "domain": "Assets & Files",
+      "subdomain": "Deduplication",
+      "description": "Identical binary/asset files appearing multiple times.",
+      "source_files": [
+        "assets/",
+        "res/raw/",
+        "unknown/"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "standard",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "AST-004",
+      "name": "Structured Config/Web Assets",
+      "domain": "Assets & Files",
+      "subdomain": "Categories",
+      "description": "Categorized lists of JSON, XML, HTML, JS, CSS, PEM/CRT/BKS/P12, and media assets.",
+      "source_files": [
+        "assets/",
+        "res/raw/"
+      ],
+      "extraction_type": "direct",
+      "method": "dir_scan",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "AST-005",
+      "name": "ML Models & Archives in Assets",
+      "domain": "Assets & Files",
+      "subdomain": "Special",
+      "description": "Embedded .tflite/.onnx/.pb models and nested .zip/.jar/.dex/.apk files.",
+      "source_files": [
+        "assets/",
+        "res/raw/",
+        "unknown/"
+      ],
+      "extraction_type": "direct",
+      "method": "binary_scan",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "CFG-001",
+      "name": "Firebase & Google Services Config",
+      "domain": "Configuration & IDs",
+      "subdomain": "Cloud",
+      "description": "Firebase project_id, app_id, database_url, api_key from strings.xml and google-services.json.",
+      "source_files": [
+        "res/values/strings.xml",
+        "assets/google-services.json"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "CFG-002",
+      "name": "OAuth & Social SDK IDs",
+      "domain": "Configuration & IDs",
+      "subdomain": "Auth",
+      "description": "default_web_client_id, facebook_app_id, google/apple/oauth client IDs.",
+      "source_files": [
+        "res/values/strings.xml",
+        "AndroidManifest.xml",
+        "assets/"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "CFG-003",
+      "name": "Environment & Property Configs",
+      "domain": "Configuration & IDs",
+      "subdomain": "Configs",
+      "description": "Key/values from .env, .properties, awsconfiguration.json, amplifyconfiguration.json.",
+      "source_files": [
+        "assets/",
+        "unknown/",
+        "res/raw/"
+      ],
+      "extraction_type": "direct",
+      "method": "text_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "CFG-004",
+      "name": "Hardcoded Secret & Key Candidates",
+      "domain": "Configuration & IDs",
+      "subdomain": "Candidates",
+      "description": "Pattern matches for AWS/GCP/Firebase/Stripe/JWT/PrivateKey headers & suspicious key variables.",
+      "source_files": [
+        "all_text_and_strings"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "CFG-005",
+      "name": "Database Connection Strings",
+      "domain": "Configuration & IDs",
+      "subdomain": "Configs",
+      "description": "JDBC, MongoDB, PostgreSQL, Redis, or MySQL URI strings.",
+      "source_files": [
+        "all_text_and_strings"
+      ],
+      "extraction_type": "direct",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NAT-001",
+      "name": "Native Library Inventory",
+      "domain": "Native Libraries",
+      "subdomain": "ELF",
+      "description": "All .so files across ABIs with sizes, SHA-256, and custom vs framework classification.",
+      "source_files": [
+        "lib/",
+        "06_Native_Libs"
+      ],
+      "extraction_type": "direct",
+      "method": "elf_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NAT-002",
+      "name": "ELF Headers & Dependencies",
+      "domain": "Native Libraries",
+      "subdomain": "ELF",
+      "description": "ELF class, arch, endianness, SONAME, DT_NEEDED, RPATH/RUNPATH, Build-ID.",
+      "source_files": [
+        "06_Native_Libs",
+        "lib/"
+      ],
+      "extraction_type": "direct",
+      "method": "elf_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NAT-003",
+      "name": "ELF Hardening Indicators",
+      "domain": "Native Libraries",
+      "subdomain": "Hardening",
+      "description": "NX stack (PT_GNU_STACK), RELRO (PT_GNU_RELRO), PIE (ET_DYN), Stripped status.",
+      "source_files": [
+        "lib/"
+      ],
+      "extraction_type": "direct",
+      "method": "elf_parse",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NAT-004",
+      "name": "Exported & Imported ELF Symbols",
+      "domain": "Native Libraries",
+      "subdomain": "Symbols",
+      "description": "Dynamic and static symbol tables per .so library.",
+      "source_files": [
+        "06_Native_Libs"
+      ],
+      "extraction_type": "direct",
+      "method": "elf_parse",
+      "profile": "standard",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NAT-005",
+      "name": "JNI Exports & Java Cross-Ref",
+      "domain": "Native Libraries",
+      "subdomain": "JNI",
+      "description": "Demangled Java_* functions and JNI_OnLoad linked against Java native declarations.",
+      "source_files": [
+        "06_Native_Libs",
+        "04_Java_Src"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "NAT-006",
+      "name": "Native Strings, URLs & IPs",
+      "domain": "Native Libraries",
+      "subdomain": "Strings",
+      "description": "URLs, domains, IPs, and paths extracted from .so binaries.",
+      "source_files": [
+        "06_Native_Libs",
+        "lib/"
+      ],
+      "extraction_type": "direct",
+      "method": "chunked_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "FLT-001",
+      "name": "Flutter Assets & Dart Packages",
+      "domain": "Frameworks",
+      "subdomain": "Flutter",
+      "description": "flutter_assets inventory, package:*.dart list, and Dart SDK hints.",
+      "source_files": [
+        "05_Frameworks"
+      ],
+      "extraction_type": "direct",
+      "method": "text_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "RN-001",
+      "name": "React Native Bundles & Hermes Info",
+      "domain": "Frameworks",
+      "subdomain": "React Native",
+      "description": "JS bundle paths, Hermes HBC version, and decompiled JS/HASM summary.",
+      "source_files": [
+        "05_Frameworks",
+        "assets/"
+      ],
+      "extraction_type": "direct",
+      "method": "header_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "UNT-001",
+      "name": "Unity IL2CPP / Mono Artifacts",
+      "domain": "Frameworks",
+      "subdomain": "Unity",
+      "description": "global-metadata.dat encryption/version, C# namespaces, and Mono DLL inventory.",
+      "source_files": [
+        "05_Frameworks",
+        "assets/"
+      ],
+      "extraction_type": "direct",
+      "method": "header_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "WEB-001",
+      "name": "Cordova / Capacitor Web Config & Assets",
+      "domain": "Frameworks",
+      "subdomain": "Web Hybrid",
+      "description": "config.xml, capacitor.config.json, JS/HTML files, and .js.map presence.",
+      "source_files": [
+        "05_Frameworks",
+        "res/xml/config.xml",
+        "assets/"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_json_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "XAM-001",
+      "name": "Xamarin / .NET Assemblies",
+      "domain": "Frameworks",
+      "subdomain": "Xamarin",
+      "description": "DLL assembly inventory and assemblies.manifest/blob metadata.",
+      "source_files": [
+        "05_Frameworks",
+        "assemblies/"
+      ],
+      "extraction_type": "direct",
+      "method": "text_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "DB-001",
+      "name": "Embedded Database Discovery",
+      "domain": "Databases",
+      "subdomain": "Discovery",
+      "description": "All SQLite/Realm DB files by magic header ('SQLite format 3') and extension.",
+      "source_files": [
+        "assets/",
+        "res/raw/",
+        "unknown/"
+      ],
+      "extraction_type": "direct",
+      "method": "magic_scan",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "DB-002",
+      "name": "SQLite Schema & Row Counts",
+      "domain": "Databases",
+      "subdomain": "SQLite",
+      "description": "Tables, columns, types, primary/foreign keys, indexes, views, triggers, and row counts.",
+      "source_files": [
+        "embedded_dbs"
+      ],
+      "extraction_type": "direct",
+      "method": "sqlite_inspect",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "DB-003",
+      "name": "SQLite Capped Sample Records",
+      "domain": "Databases",
+      "subdomain": "SQLite",
+      "description": "First N (e.g. 10) sample rows per table for quick inspection without memory bloat.",
+      "source_files": [
+        "embedded_dbs"
+      ],
+      "extraction_type": "direct",
+      "method": "sqlite_inspect",
+      "profile": "deep",
+      "storage": "db_only",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SEC-001",
+      "name": "Manifest Security Flags Summary",
+      "domain": "Security Indicators",
+      "subdomain": "Manifest",
+      "description": "Consolidated view of debuggable, allowBackup, cleartextTraffic, testOnly.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SEC-002",
+      "name": "Network Security Config Details",
+      "domain": "Security Indicators",
+      "subdomain": "Network",
+      "description": "Parsed trust-anchors, certificates, pin-set digests, and domain-config cleartext rules.",
+      "source_files": [
+        "res/xml/network_security_config.xml"
+      ],
+      "extraction_type": "direct",
+      "method": "xml_parse",
+      "profile": "fast",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SEC-003",
+      "name": "Custom TrustManager & HostnameVerifier",
+      "domain": "Security Indicators",
+      "subdomain": "TLS",
+      "description": "Implementations of X509TrustManager and HostnameVerifier in Java/Smali.",
+      "source_files": [
+        "04_Java_Src",
+        "smali*"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SEC-004",
+      "name": "WebView Security Settings",
+      "domain": "Security Indicators",
+      "subdomain": "WebView",
+      "description": "Calls to setJavaScriptEnabled, setAllowFileAccess, setWebContentsDebuggingEnabled.",
+      "source_files": [
+        "04_Java_Src"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SEC-005",
+      "name": "Cryptographic APIs & Algorithms",
+      "domain": "Security Indicators",
+      "subdomain": "Crypto",
+      "description": "Cipher.getInstance, MessageDigest, SecretKeySpec, IvParameterSpec, KeyStore calls.",
+      "source_files": [
+        "04_Java_Src",
+        "smali*"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SEC-006",
+      "name": "Anti-Analysis / Tamper / Root Refs",
+      "domain": "Security Indicators",
+      "subdomain": "Hardening",
+      "description": "Code references to root checks, emulator checks, debugger detection, Frida/Xposed checks.",
+      "source_files": [
+        "04_Java_Src",
+        "smali*",
+        "06_Native_Libs"
+      ],
+      "extraction_type": "correlated",
+      "method": "regex_scan",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SEC-007",
+      "name": "Serialization & FileProvider Exposure",
+      "domain": "Security Indicators",
+      "subdomain": "IPC/Storage",
+      "description": "ObjectInputStream/Serializable usage and FileProvider root-path/external-path configs.",
+      "source_files": [
+        "04_Java_Src",
+        "res/xml/*.xml"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "standard",
+      "storage": "summary+db",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "SEC-008",
+      "name": "Unprotected Exported Attack Surface",
+      "domain": "Security Indicators",
+      "subdomain": "Components",
+      "description": "Summary of all exported components lacking permission protection.",
+      "source_files": [
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "BND-001",
+      "name": "Bundle & APK Hierarchy",
+      "domain": "Bundles & Embedded",
+      "subdomain": "Structure",
+      "description": "Main APK, split APKs, and nested embedded APKs with recursion depth & parent links.",
+      "source_files": [
+        "workspace.json"
+      ],
+      "extraction_type": "direct",
+      "method": "workspace_read",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "BND-002",
+      "name": "Per-APK Hashes, Sizes & Package Match",
+      "domain": "Bundles & Embedded",
+      "subdomain": "Integrity",
+      "description": "SHA-256, sizes, and whether embedded APKs share or differ in packageName/signing cert.",
+      "source_files": [
+        "workspace.json",
+        "AndroidManifest.xml"
+      ],
+      "extraction_type": "correlated",
+      "method": "local_correlation",
+      "profile": "fast",
+      "storage": "summary",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": false,
+      "status": "approved"
+    },
+    {
+      "id": "EXT-001",
+      "name": "Permission Risk & Description Enrichment",
+      "domain": "External Enrichment",
+      "subdomain": "Future",
+      "description": "Map permissions to official Android descriptions and risk levels.",
+      "source_files": [
+        "PER-001"
+      ],
+      "extraction_type": "external",
+      "method": "external_db_lookup",
+      "profile": "future",
+      "storage": "enrichment",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": true,
+      "status": "approved"
+    },
+    {
+      "id": "EXT-002",
+      "name": "SDK & Third-Party Library Vendor ID",
+      "domain": "External Enrichment",
+      "subdomain": "Future",
+      "description": "Identify ad, analytics, and payment SDK vendors from package prefixes.",
+      "source_files": [
+        "COD-001"
+      ],
+      "extraction_type": "external",
+      "method": "external_db_lookup",
+      "profile": "future",
+      "storage": "enrichment",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": true,
+      "status": "approved"
+    },
+    {
+      "id": "EXT-003",
+      "name": "Tracker & Ad Domain Classification",
+      "domain": "External Enrichment",
+      "subdomain": "Future",
+      "description": "Match extracted domains against curated tracker/ad domain lists.",
+      "source_files": [
+        "NET-001"
+      ],
+      "extraction_type": "external",
+      "method": "external_db_lookup",
+      "profile": "future",
+      "storage": "enrichment",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": true,
+      "status": "approved"
+    },
+    {
+      "id": "EXT-004",
+      "name": "API Key Provider Verification",
+      "domain": "External Enrichment",
+      "subdomain": "Future",
+      "description": "Classify provider type of extracted API keys via signature databases.",
+      "source_files": [
+        "CFG-004"
+      ],
+      "extraction_type": "external",
+      "method": "external_db_lookup",
+      "profile": "future",
+      "storage": "enrichment",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": true,
+      "status": "approved"
+    },
+    {
+      "id": "EXT-005",
+      "name": "Known Vulnerable Library / CVE Lookup",
+      "domain": "External Enrichment",
+      "subdomain": "Future",
+      "description": "Match native/Java library versions against offline CVE feeds.",
+      "source_files": [
+        "NAT-001",
+        "COD-001"
+      ],
+      "extraction_type": "external",
+      "method": "external_db_lookup",
+      "profile": "future",
+      "storage": "enrichment",
+      "output_type": "array",
+      "provenance_fields": [
+        "unit_id",
+        "file",
+        "line",
+        "raw_value"
+      ],
+      "deduplicate": true,
+      "preserve_source": true,
+      "external_reference": true,
+      "status": "approved"
+    }
+  ]
+}

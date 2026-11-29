@@ -1,0 +1,72 @@
+import json
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from ..core.context import PipelineContext
+from ..reporting.analysis_report import generate_analysis_reports
+from ..storage.findings_db import FindingsDB
+from .base import BaseAnalysisPlugin
+
+
+class ReportPlugin(BaseAnalysisPlugin):
+    name = "report"
+    description = "Generate interactive HTML, Markdown, and JSON reports from findings.db"
+
+    def execute(
+        self,
+        ctx: PipelineContext,
+        formats: Optional[List[str]] = None,
+        out_dir: Optional[Path] = None,
+    ) -> Dict[str, Any]:
+        t0 = time.time()
+        analysis_dir = ctx.state.root / "10_Analysis"
+        db_path = analysis_dir / "findings.db"
+        summary_path = analysis_dir / "inspection_summary.json"
+        target_out = out_dir or ctx.state.report_dir
+
+        if not db_path.is_file():
+            raise FileNotFoundError(
+                f"findings.db not found at {db_path}. Run 'dexsect inspect <workspace>' first."
+            )
+
+        summary_data: Dict[str, Any] = {}
+        if summary_path.is_file():
+            try:
+                summary_data = json.loads(summary_path.read_text(encoding="utf-8", errors="replace"))
+            except Exception:
+                summary_data = {}
+
+        ui = ctx.ui
+        owns_ui = not ui.started
+        if owns_ui:
+            ui.start()
+
+        fmts = formats or ["all"]
+        ui.begin_phase("REPORT", "ANALYSIS REPORT", "HTML / MD / JSON", metric_label="Reports")
+        ui.set_meta(input=ctx.cfg.target_path.name, type="REPORT", output=str(target_out))
+        ui.update_stats(total=1)
+        ui.set_active(id="RPT", name="Analysis Reports", role="REPORTER", depth="0", hash=",".join(fmts), step="BUILD_REPORTS")
+        ui.push_stream("Generating interactive HTML, Markdown, and JSON reports...")
+        ui.render()
+
+        db = FindingsDB(db_path)
+        try:
+            files = generate_analysis_reports(ctx.state, db, summary_data, target_out, fmts)
+            dur = round(time.time() - t0, 3)
+            ui.inc_stat("success")
+            ui.inc_stat("done")
+            ui.inc_stat("files_indexed", len(files))
+            ui.push_event("OK", f"Generated {len(files)} report file(s) in {dur}s")
+            ui.render()
+
+            ctx.state.data["extensions"]["report"] = {
+                "files": {k: str(v) for k, v in files.items()},
+                "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            }
+            ctx.state.save()
+            return {"duration_sec": dur, "files": {k: str(v) for k, v in files.items()}}
+        finally:
+            db.close()
+            if owns_ui:
+                ui.stop()
