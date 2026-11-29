@@ -111,7 +111,7 @@ sudo apt install -y python3 python3-pip openjdk-17-jre apktool jadx git
 
 ### 3. Install DexSect
 ```bash
-git clone https://github.com/<your-username>/dexsect.git
+git clone https://github.com/moAbdulqader/dexsect.git
 cd dexsect
 pip install --no-build-isolation -e .
 ```
