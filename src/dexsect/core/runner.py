@@ -1,0 +1,98 @@
+import os
+import signal
+import subprocess
+import threading
+import time
+from pathlib import Path
+from typing import Callable, List, Optional
+
+
+class CommandRunner:
+    def __init__(self, java_xmx: Optional[str] = None) -> None:
+        self.java_xmx = java_xmx
+        self._proc_lock = threading.Lock()
+        self._active_proc: Optional[subprocess.Popen] = None
+        self.interrupted = False
+
+    def install_signal_handlers(self, on_interrupt: Optional[Callable[[int], None]] = None) -> None:
+        def handler(signum, frame):
+            self.interrupted = True
+            if on_interrupt:
+                on_interrupt(signum)
+            self.terminate_active()
+
+        signal.signal(signal.SIGINT, handler)
+        signal.signal(signal.SIGTERM, handler)
+
+    def terminate_active(self) -> None:
+        with self._proc_lock:
+            proc = self._active_proc
+            if proc and proc.poll() is None:
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+                except Exception:
+                    try:
+                        proc.terminate()
+                    except Exception:
+                        pass
+
+    def run_streamed(
+        self,
+        cmd: List[str],
+        log_file: Path,
+        on_line: Optional[Callable[[str], None]] = None,
+        on_tick: Optional[Callable[[], None]] = None,
+        cwd: Optional[Path] = None,
+        inject_java_xmx: bool = False,
+    ) -> int:
+        env = os.environ.copy()
+        if inject_java_xmx and self.java_xmx:
+            existing = env.get("JAVA_OPTS", "")
+            if "-Xmx" not in existing:
+                env["JAVA_OPTS"] = f"{existing} -Xmx{self.java_xmx}".strip()
+
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        with log_file.open("w", encoding="utf-8", errors="replace") as lf:
+            lf.write(f"COMMAND: {' '.join(cmd)}\n")
+            if inject_java_xmx and self.java_xmx:
+                lf.write(f"JAVA_OPTS: {env.get('JAVA_OPTS', '')}\n")
+            lf.write("-" * 60 + "\n")
+            lf.flush()
+
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+                bufsize=1,
+                cwd=str(cwd) if cwd else None,
+                env=env,
+                start_new_session=True,
+            )
+            with self._proc_lock:
+                self._active_proc = proc
+
+            def reader():
+                assert proc.stdout is not None
+                for raw in proc.stdout:
+                    line = raw.rstrip("\r\n")
+                    lf.write(line + "\n")
+                    lf.flush()
+                    if on_line:
+                        on_line(line)
+
+            t = threading.Thread(target=reader, daemon=True)
+            t.start()
+
+            while proc.poll() is None:
+                if on_tick:
+                    on_tick()
+                time.sleep(0.25)
+
+            t.join(timeout=2.0)
+            rc = proc.returncode if proc.returncode is not None else -1
+
+        with self._proc_lock:
+            self._active_proc = None
+        return rc

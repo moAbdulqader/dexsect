@@ -1,0 +1,235 @@
+import os
+import shutil
+import time
+import zipfile
+from pathlib import Path
+from typing import List, Tuple
+
+from ..core.context import PipelineContext
+from ..core.runner import CommandRunner
+from ..core.utils import safe_slug
+from .base import BasePhase, PhaseResult
+
+
+def _list_dex_in_zip(apk_path: Path) -> List[str]:
+    try:
+        with zipfile.ZipFile(apk_path, "r") as zf:
+            return [n for n in zf.namelist() if n.lower().endswith(".dex") and not n.endswith("/")]
+    except Exception:
+        return []
+
+
+def _count_source_files(java_out: Path) -> Tuple[int, int]:
+    root = (java_out / "sources") if (java_out / "sources").is_dir() else java_out
+    if not root.is_dir():
+        return 0, 0
+    count = 0
+    total_bytes = 0
+    stack = [root]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False) and entry.name.endswith((".java", ".kt")):
+                            count += 1
+                            total_bytes += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return count, total_bytes
+
+
+class DecompilePhase(BasePhase):
+    name = "decompile"
+    description = "Decompile DEX bytecode (.apk or standalone .dex) to Java/Kotlin via JADX"
+    metric_label = "Java"
+
+    def run(self, ctx: PipelineContext, runner: CommandRunner, phase_idx: str) -> PhaseResult:
+        t0 = time.time()
+        cfg = ctx.cfg
+        state = ctx.state
+        ui = ctx.ui
+
+        jadx = cfg.tools.get("jadx")
+        if not jadx or not jadx.found:
+            msg = "jadx is required for decompile phase but was not found in PATH."
+            state.record_error(self.name, str(cfg.target_path), msg)
+            return PhaseResult(name=self.name, status="FAILED", duration_sec=time.time() - t0, failed=1)
+
+        java_root = state.root / "04_Java_Src"
+        java_root.mkdir(parents=True, exist_ok=True)
+        units = state.get_units()
+
+        ui.begin_phase(phase_idx, "DECOMPILE (JADX)", jadx.version or "jadx", metric_label="Java")
+        ui.set_meta(jobs=str(cfg.jadx_jobs))
+        ui.update_stats(total=len(units))
+        ui.push_event("INFO", f"Loaded {len(units)} unit(s) for JADX")
+        ui.render()
+
+        ts_tag = time.strftime("%Y%m%d_%H%M%S")
+        processed = succeeded = failed = resumed = skipped = 0
+
+        for unit in units:
+            if runner.interrupted:
+                break
+
+            src = Path(unit.source_path)
+            ui.reset_task_timer()
+            ui.set_active(
+                id=unit.unit_id,
+                name=unit.name,
+                role=unit.role,
+                depth=str(unit.depth),
+                hash=unit.sha256,
+                step="CHECK_DEX",
+            )
+            ui.render()
+
+            if not src.is_file():
+                skipped += 1
+                processed += 1
+                ui.inc_stat("skipped")
+                ui.inc_stat("done")
+                unit.phase_status["decompile"] = "SKIPPED_NO_FILE"
+                state.upsert_unit(unit)
+                ui.push_event("WARN", f"Skipped (no file source): {unit.name}")
+                continue
+
+            is_standalone_dex = src.suffix.lower() == ".dex"
+            dex_entries = [src.name] if is_standalone_dex else _list_dex_in_zip(src)
+            if not dex_entries:
+                skipped += 1
+                processed += 1
+                ui.inc_stat("skipped")
+                ui.inc_stat("done")
+                unit.phase_status["decompile"] = "SKIPPED_NO_DEX"
+                state.upsert_unit(unit)
+                ui.push_event("WARN", f"Skipped (no DEX): {unit.name}")
+                continue
+
+            if unit.role == "MAIN":
+                java_out = java_root / "01_Main_APK"
+            elif unit.role == "SPLIT":
+                java_out = java_root / "02_Split_APKs" / f"{unit.unit_id}_{safe_slug(unit.name)}"
+            elif unit.role == "EMBEDDED":
+                java_out = java_root / "03_Embedded_APKs" / f"{unit.unit_id}_{safe_slug(unit.name)}"
+            else:
+                java_out = java_root / f"{unit.unit_id}_{safe_slug(unit.name)}"
+
+            marker = java_out / ".jadx_complete"
+            if cfg.resume and marker.exists() and java_out.is_dir():
+                j_cnt = unit.metrics.get("java_files", 0)
+                j_bytes = unit.metrics.get("java_bytes", 0)
+                if j_cnt == 0:
+                    j_cnt, j_bytes = _count_source_files(java_out)
+                resumed += 1
+                processed += 1
+                ui.inc_stat("resumed")
+                ui.inc_stat("done")
+                ui.inc_stat("files_indexed", j_cnt)
+                ui.inc_stat("bytes_indexed", j_bytes)
+                unit.java_dir = str(java_out)
+                unit.metrics["java_files"] = j_cnt
+                unit.metrics["java_bytes"] = j_bytes
+                state.upsert_unit(unit)
+                state.save()
+                ui.push_event("INFO", f"Resumed JADX: {unit.name} ({j_cnt} files)")
+                continue
+
+            sources_sub = java_out / "sources"
+            if sources_sub.exists():
+                shutil.move(str(sources_sub), str(java_out / f"sources.partial_{ts_tag}"))
+
+            java_out.mkdir(parents=True, exist_ok=True)
+            cmd = [
+                jadx.path,
+                "-d", str(java_out),
+                "-j", str(cfg.jadx_jobs),
+                "--show-bad-code",
+            ]
+            if not cfg.jadx_with_res:
+                cmd.append("--no-res")
+            if cfg.deobf:
+                cmd.append("--deobf")
+            cmd.append(str(src))
+
+            task_log = state.task_log_dir / f"decompile_{unit.unit_id}_{safe_slug(unit.name)}.log"
+            ui.set_active(step=f"JADX ({len(dex_entries)} DEX)")
+            ui.render()
+            state.log(self.name, f"JADX [{unit.unit_id}] {src}")
+
+            rc = runner.run_streamed(
+                cmd,
+                task_log,
+                on_line=ui.push_stream,
+                on_tick=ui.render,
+                inject_java_xmx=True,
+            )
+
+            if runner.interrupted:
+                break
+
+            processed += 1
+            j_cnt, j_bytes = _count_source_files(java_out)
+            ui.inc_stat("files_indexed", j_cnt)
+            ui.inc_stat("bytes_indexed", j_bytes)
+            unit.java_dir = str(java_out)
+            unit.metrics["dex_count"] = len(dex_entries)
+            unit.metrics["java_files"] = j_cnt
+            unit.metrics["java_bytes"] = j_bytes
+
+            if rc == 0 or j_cnt > 0:
+                marker.touch()
+                succeeded += 1
+                ui.inc_stat("success")
+                unit.phase_status["decompile"] = "SUCCESS" if rc == 0 else "PARTIAL_OK"
+                if rc == 0:
+                    ui.push_event("OK", f"Decompiled [{unit.unit_id}] {unit.name} ({j_cnt} files)")
+                else:
+                    ui.push_event("WARN", f"Partial JADX (rc={rc}): {unit.name} ({j_cnt} files)")
+                    state.record_error(
+                        self.name, unit.name, f"JADX partial warnings (rc={rc}, recovered {j_cnt} files)",
+                        exit_code=rc, log_file=str(task_log)
+                    )
+            else:
+                failed += 1
+                ui.inc_stat("failed")
+                unit.phase_status["decompile"] = "FAILED"
+                state.record_error(self.name, unit.name, f"JADX failed with exit {rc}", exit_code=rc, log_file=str(task_log))
+                ui.push_event("FAIL", f"JADX failed (rc={rc}): {unit.name}")
+
+            state.upsert_unit(unit)
+            state.save()
+            ui.inc_stat("done")
+            ui.render()
+
+        status = "INTERRUPTED" if runner.interrupted else ("FAILED" if failed > 0 and succeeded == 0 and resumed == 0 else "COMPLETED")
+        dur = time.time() - t0
+        summary = {
+            "status": status,
+            "duration_sec": round(dur, 2),
+            "processed": processed,
+            "succeeded": succeeded,
+            "resumed": resumed,
+            "failed": failed,
+            "skipped": skipped,
+            "java_files": ui.stats["files_indexed"],
+            "java_bytes": ui.stats["bytes_indexed"],
+        }
+        state.set_phase_summary(self.name, summary)
+        state.log(self.name, f"Finished decompile phase: {status}")
+        return PhaseResult(
+            name=self.name,
+            status=status,
+            duration_sec=dur,
+            processed=processed,
+            succeeded=succeeded + resumed,
+            failed=failed,
+            skipped=skipped,
+            details=summary,
+        )

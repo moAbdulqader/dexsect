@@ -1,0 +1,142 @@
+import time
+import zipfile
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+from .. import __version__
+from ..phases.base import BasePhase, PhaseResult, bootstrap_external_target
+from ..phases.decode import DecodePhase
+from ..phases.decompile import DecompilePhase
+from ..phases.fingerprint import FingerprintPhase
+from ..phases.frameworks import FrameworksPhase
+from ..phases.mapper import MapPhase
+from ..phases.native import NativePhase
+from .config import RunConfig
+from .context import PipelineContext, PluginRegistry, WorkspaceState
+from .runner import CommandRunner
+from .ui import TerminalDashboard
+from .utils import format_duration
+
+
+UNPACK_PHASE_ORDER = ["decode", "decompile", "fingerprint", "frameworks", "native", "map"]
+
+
+def build_default_registry() -> PluginRegistry:
+    reg = PluginRegistry()
+    reg.register_phase("decode", DecodePhase)
+    reg.register_phase("decompile", DecompilePhase)
+    reg.register_phase("fingerprint", FingerprintPhase)
+    reg.register_phase("frameworks", FrameworksPhase)
+    reg.register_phase("native", NativePhase)
+    reg.register_phase("map", MapPhase)
+    return reg
+
+
+def detect_default_phases(target: Path, state: WorkspaceState) -> List[str]:
+    if (target / "workspace.json").is_file() and state.load():
+        # Existing workspace: run remaining or requested phases (default: fingerprint..map if already decoded)
+        if state.data.get("phases", {}).get("decode", {}).get("status") == "COMPLETED":
+            return ["decompile", "fingerprint", "frameworks", "native", "map"]
+        return list(UNPACK_PHASE_ORDER)
+
+    if target.is_dir():
+        is_apk_root = any(
+            (target / m).exists() for m in ("AndroidManifest.xml", "apktool.yml", "smali", "lib", "assets")
+        )
+        if is_apk_root:
+            return ["fingerprint", "frameworks", "native", "map"]
+        if any(target.rglob("*.apk")):
+            return ["decode", "decompile", "fingerprint", "frameworks", "native", "map"]
+        if any(target.rglob("*.dex")):
+            return ["decompile", "map"]
+        if any(target.rglob("*.so")):
+            return ["native", "map"]
+        return ["frameworks", "map"]
+
+    ext = target.suffix.lower()
+    name_low = target.name.lower()
+    if ext in (".apk", ".xapk", ".apks", ".apkm") or (ext == ".zip" and zipfile.is_zipfile(target)):
+        return list(UNPACK_PHASE_ORDER)
+    if ext == ".dex":
+        return ["decompile", "map"]
+    if name_low == "libapp.so":
+        return ["frameworks", "native", "map"]
+    if ext == ".so":
+        return ["native", "map"]
+    if name_low in ("index.android.bundle", "global-metadata.dat") or ext in (".bundle", ".hbc", ".dll"):
+        return ["frameworks", "map"]
+    return list(UNPACK_PHASE_ORDER)
+
+
+def resolve_phases(cfg: RunConfig, target: Path, state: WorkspaceState) -> List[str]:
+    if cfg.only_phases:
+        selected = [p for p in cfg.only_phases if p in UNPACK_PHASE_ORDER]
+    else:
+        selected = detect_default_phases(target, state)
+
+    final_list = [p for p in selected if not cfg.is_skipped(p)]
+    # Ensure map runs at the end unless explicitly skipped or only single non-map requested with --no-map
+    if final_list and "map" not in final_list and not cfg.is_skipped("map") and not cfg.only_phases:
+        final_list.append("map")
+    return final_list
+
+
+class PipelineEngine:
+    def __init__(self, registry: PluginRegistry) -> None:
+        self.registry = registry
+
+    def execute(self, cfg: RunConfig, phase_names: List[str]) -> Tuple[int, WorkspaceState, Dict[str, PhaseResult]]:
+        state = WorkspaceState(root=cfg.output_dir, target_input=str(cfg.target_path))
+        state.init_dirs()
+        state.load()
+        if not state.data.get("target_input"):
+            state.data["target_input"] = str(cfg.target_path)
+
+        # Bootstrap external directory or standalone file if decode phase is not running first
+        if "decode" not in phase_names:
+            bootstrap_external_target(state, cfg.target_path)
+
+        ui = TerminalDashboard(version=__version__, quiet=cfg.quiet, no_color=cfg.no_color)
+        ui.set_meta(
+            input=cfg.target_path.name,
+            type=state.data.get("input_kind") or "AUTO",
+            output=str(cfg.output_dir),
+            jobs=str(cfg.jobs),
+        )
+
+        runner = CommandRunner(java_xmx=cfg.java_xmx)
+        ctx = PipelineContext(cfg=cfg, state=state, ui=ui)
+
+        def on_sig(signum: int) -> None:
+            ctx.interrupted = True
+            ui.push_event("ERR", f"Signal {signum} received, shutting down safely...")
+            state.log("pipeline", f"Interrupted by signal {signum}")
+
+        runner.install_signal_handlers(on_interrupt=on_sig)
+
+        results: Dict[str, PhaseResult] = {}
+        total_phases = len(phase_names)
+        exit_code = 0
+
+        ui.start()
+        try:
+            for idx, pname in enumerate(phase_names, start=1):
+                if runner.interrupted:
+                    break
+                factory = self.registry.get_phase(pname)
+                if not factory:
+                    continue
+                phase: BasePhase = factory()
+                res = phase.run(ctx, runner, f"{idx}/{total_phases}")
+                results[pname] = res
+                if res.status == "INTERRUPTED":
+                    exit_code = 130
+                    break
+                if res.status == "FAILED" and pname == "decode":
+                    exit_code = 1
+                    break
+        finally:
+            state.save()
+            ui.stop()
+
+        return exit_code, state, results

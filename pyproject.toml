@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dexsect"
+version = "3.0.0"
+description = "Modular Android APK/Bundle Unpacking & Reverse Engineering Toolkit"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["android", "apk", "reverse-engineering", "apktool", "jadx", "elf", "termux"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+    "Topic :: Software Development :: Disassemblers",
+]
+dependencies = []
+
+[project.optional-dependencies]
+hermes = ["hermes-dec @ git+https://github.com/P1sec/hermes-dec.git"]
+beautify = ["jsbeautifier>=1.14.0"]
+dev = ["pytest>=7.0", "ruff>=0.4.0"]
+
+[project.scripts]
+dexsect = "dexsect.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
