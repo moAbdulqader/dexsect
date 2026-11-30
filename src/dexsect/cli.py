@@ -280,7 +280,8 @@ def _cmd_query(args: argparse.Namespace) -> int:
         out_p.write_text(rendered + "\n", encoding="utf-8")
         print(f"[OK] Exported {len(rows)} rows ({args.format}) -> {out_p}")
     else:
-        print(rendered)
+        if rows or args.format not in ('values', 'jsonl'):
+            print(rendered)
     return 0
 
 
@@ -327,7 +328,8 @@ def _cmd_search(args: argparse.Namespace) -> int:
         out_p.write_text(rendered + "\n", encoding="utf-8")
         print(f"[OK] Saved {len(rows)} search results ({args.format}) -> {out_p}")
     else:
-        print(rendered)
+        if rows or args.format not in ('values', 'jsonl'):
+            print(rendered)
     return 0
 
 

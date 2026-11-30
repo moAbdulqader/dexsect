@@ -50,6 +50,9 @@ class CommandRunner:
             existing = env.get("JAVA_OPTS", "")
             if "-Xmx" not in existing:
                 env["JAVA_OPTS"] = f"{existing} -Xmx{self.java_xmx}".strip()
+                j_existing = env.get("JADX_OPTS", "")
+                if "-Xmx" not in j_existing:
+                    env["JADX_OPTS"] = f"{j_existing} -Xmx{self.java_xmx}".strip()
 
         log_file.parent.mkdir(parents=True, exist_ok=True)
         with log_file.open("w", encoding="utf-8", errors="replace") as lf:

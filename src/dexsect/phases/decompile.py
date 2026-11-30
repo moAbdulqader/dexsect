@@ -1,5 +1,6 @@
 import os
 import shutil
+import tempfile
 import time
 import zipfile
 from pathlib import Path
@@ -14,7 +15,7 @@ from .base import BasePhase, PhaseResult
 def _list_dex_in_zip(apk_path: Path) -> List[str]:
     try:
         with zipfile.ZipFile(apk_path, "r") as zf:
-            return [n for n in zf.namelist() if n.lower().endswith(".dex") and not n.endswith("/")]
+            return sorted(n for n in zf.namelist() if n.lower().endswith(".dex") and not n.endswith("/"))
     except Exception:
         return []
 
@@ -49,6 +50,50 @@ class DecompilePhase(BasePhase):
     description = "Decompile DEX bytecode (.apk or standalone .dex) to Java/Kotlin via JADX"
     metric_label = "Java"
 
+    def _run_per_dex_fallback(
+        self,
+        jadx_bin: str,
+        apk_path: Path,
+        dex_entries: List[str],
+        java_out: Path,
+        runner: CommandRunner,
+        ctx: PipelineContext,
+        unit_id: str,
+        unit_name: str,
+    ) -> Tuple[int, int]:
+        ui = ctx.ui
+        ok_dex = 0
+        with tempfile.TemporaryDirectory(prefix="dexsect_dex_") as td:
+            tmp_dir = Path(td)
+            with zipfile.ZipFile(apk_path, "r") as zf:
+                for idx, dex_name in enumerate(dex_entries, start=1):
+                    if runner.interrupted:
+                        break
+                    dex_file = tmp_dir / Path(dex_name).name
+                    with zf.open(dex_name) as src_f, dex_file.open("wb") as dst_f:
+                        shutil.copyfileobj(src_f, dst_f)
+
+                    cmd = [jadx_bin, "-d", str(java_out), "-j", "1", "--show-bad-code", "--no-res"]
+                    if ctx.cfg.deobf:
+                        cmd.append("--deobf")
+                    cmd.append(str(dex_file))
+
+                    tlog = ctx.state.task_log_dir / f"decompile_{unit_id}_{safe_slug(unit_name)}_dex{idx}.log"
+                    ui.set_active(step=f"FALLBACK DEX {idx}/{len(dex_entries)}")
+                    ui.push_event("INFO", f"Per-DEX fallback [{idx}/{len(dex_entries)}]: {dex_name}")
+                    ui.render()
+
+                    rc_d = runner.run_streamed(
+                        cmd, tlog, on_line=ui.push_stream, on_tick=ui.render, inject_java_xmx=True
+                    )
+                    if rc_d == 0 or _count_source_files(java_out)[0] > 0:
+                        ok_dex += 1
+                    try:
+                        dex_file.unlink()
+                    except OSError:
+                        pass
+        return ok_dex, len(dex_entries)
+
     def run(self, ctx: PipelineContext, runner: CommandRunner, phase_idx: str) -> PhaseResult:
         t0 = time.time()
         cfg = ctx.cfg
@@ -81,12 +126,8 @@ class DecompilePhase(BasePhase):
             src = Path(unit.source_path)
             ui.reset_task_timer()
             ui.set_active(
-                id=unit.unit_id,
-                name=unit.name,
-                role=unit.role,
-                depth=str(unit.depth),
-                hash=unit.sha256,
-                step="CHECK_DEX",
+                id=unit.unit_id, name=unit.name, role=unit.role,
+                depth=str(unit.depth), hash=unit.sha256, step="CHECK_DEX",
             )
             ui.render()
 
@@ -164,18 +205,33 @@ class DecompilePhase(BasePhase):
             state.log(self.name, f"JADX [{unit.unit_id}] {src}")
 
             rc = runner.run_streamed(
-                cmd,
-                task_log,
-                on_line=ui.push_stream,
-                on_tick=ui.render,
-                inject_java_xmx=True,
+                cmd, task_log, on_line=ui.push_stream, on_tick=ui.render, inject_java_xmx=True
             )
+            if runner.interrupted:
+                break
+
+            j_cnt, j_bytes = _count_source_files(java_out)
+
+            # Automatic Per-DEX Fallback if JADX ran out of memory on MultiDex APK
+            if j_cnt == 0 and not is_standalone_dex and len(dex_entries) > 1:
+                try:
+                    log_txt = task_log.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    log_txt = ""
+                if "OutOfMemoryError" in log_txt or rc != 0:
+                    ui.push_event("WARN", f"JADX failed on {len(dex_entries)} DEX; retrying per-DEX...")
+                    state.log(self.name, f"Triggering per-DEX fallback for {unit.name}")
+                    self._run_per_dex_fallback(
+                        jadx.path, src, dex_entries, java_out, runner, ctx, unit.unit_id, unit.name
+                    )
+                    j_cnt, j_bytes = _count_source_files(java_out)
+                    if j_cnt > 0:
+                        rc = 3  # Partial/Fallback recovery
 
             if runner.interrupted:
                 break
 
             processed += 1
-            j_cnt, j_bytes = _count_source_files(java_out)
             ui.inc_stat("files_indexed", j_cnt)
             ui.inc_stat("bytes_indexed", j_bytes)
             unit.java_dir = str(java_out)
@@ -191,10 +247,10 @@ class DecompilePhase(BasePhase):
                 if rc == 0:
                     ui.push_event("OK", f"Decompiled [{unit.unit_id}] {unit.name} ({j_cnt} files)")
                 else:
-                    ui.push_event("WARN", f"Partial JADX (rc={rc}): {unit.name} ({j_cnt} files)")
+                    ui.push_event("WARN", f"Recovered [{unit.unit_id}] {unit.name} ({j_cnt} files)")
                     state.record_error(
-                        self.name, unit.name, f"JADX partial warnings (rc={rc}, recovered {j_cnt} files)",
-                        exit_code=rc, log_file=str(task_log)
+                        self.name, unit.name, f"JADX partial/fallback (rc={rc}, recovered {j_cnt} files)",
+                        exit_code=rc, log_file=str(task_log),
                     )
             else:
                 failed += 1
