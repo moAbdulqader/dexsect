@@ -173,6 +173,7 @@ class FindingsDB:
         text_query: Optional[str] = None,
         regex_pattern: Optional[str] = None,
         limit: Optional[int] = None,
+        unique_only: bool = False,
     ) -> List[Dict[str, Any]]:
         clauses: List[str] = []
         params: List[Any] = []
@@ -224,7 +225,7 @@ class FindingsDB:
             {where_sql}
             ORDER BY f.catalog_id, f.unit_id, f.id
         """
-        if limit and not regex_pattern:
+        if limit and not regex_pattern and not unique_only:
             sql += f" LIMIT {int(limit)}"
 
         rows = [dict(r) for r in self.conn.execute(sql, params).fetchall()]
@@ -240,8 +241,17 @@ class FindingsDB:
                 r for r in rows
                 if rx.search(r["value"]) or rx.search(r["title"] or "") or rx.search(r["file_path"] or "")
             ]
-            if limit:
-                rows = rows[:limit]
+        if unique_only:
+            seen_u = set()
+            deduped = []
+            for r in rows:
+                k = (r["catalog_id"], r["value"])
+                if k not in seen_u:
+                    seen_u.add(k)
+                    deduped.append(r)
+            rows = deduped
+        if limit:
+            rows = rows[:limit]
         return rows
 
     def search_strings(
@@ -266,7 +276,7 @@ class FindingsDB:
 
         where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         sql = f"SELECT unit_id, layer, file_path, line_no, value FROM strings_index {where_sql}"
-        if limit and not regex_pattern:
+        if limit and not regex_pattern and not unique_only:
             sql += f" LIMIT {int(limit)}"
         rows = [dict(r) for r in self.conn.execute(sql, params).fetchall()]
         if regex_pattern:
@@ -275,6 +285,12 @@ class FindingsDB:
             if limit:
                 rows = rows[:limit]
         return rows
+
+    def summary_by_catalog(self) -> List[Dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT catalog_id, domain, COUNT(*) AS cnt FROM findings GROUP BY catalog_id, domain ORDER BY catalog_id"
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     def counts_by_catalog(self) -> Dict[str, int]:
         rows = self.conn.execute(

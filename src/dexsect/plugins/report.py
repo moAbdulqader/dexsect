@@ -11,13 +11,14 @@ from .base import BaseAnalysisPlugin
 
 class ReportPlugin(BaseAnalysisPlugin):
     name = "report"
-    description = "Generate interactive HTML, Markdown, and JSON reports from findings.db"
+    description = "Generate mobile-first interactive HTML (i18n), Markdown, and JSON reports"
 
     def execute(
         self,
         ctx: PipelineContext,
         formats: Optional[List[str]] = None,
         out_dir: Optional[Path] = None,
+        lang: str = "en",
     ) -> Dict[str, Any]:
         t0 = time.time()
         analysis_dir = ctx.state.root / "10_Analysis"
@@ -43,29 +44,30 @@ class ReportPlugin(BaseAnalysisPlugin):
             ui.start()
 
         fmts = formats or ["all"]
-        ui.begin_phase("REPORT", "ANALYSIS REPORT", "HTML / MD / JSON", metric_label="Reports")
+        ui.begin_phase("REPORT", f"REPORT ({lang.upper()})", "HTML / MD / JSON", metric_label="Reports")
         ui.set_meta(input=ctx.cfg.target_path.name, type="REPORT", output=str(target_out))
         ui.update_stats(total=1)
-        ui.set_active(id="RPT", name="Analysis Reports", role="REPORTER", depth="0", hash=",".join(fmts), step="BUILD_REPORTS")
-        ui.push_stream("Generating interactive HTML, Markdown, and JSON reports...")
+        ui.set_active(id="RPT", name="Analysis Reports", role=lang.upper(), depth="0", hash=",".join(fmts), step="BUILD_REPORTS")
+        ui.push_stream(f"Generating reports ({', '.join(fmts)} | lang={lang})...")
         ui.render()
 
         db = FindingsDB(db_path)
         try:
-            files = generate_analysis_reports(ctx.state, db, summary_data, target_out, fmts)
+            files = generate_analysis_reports(ctx.state, db, summary_data, target_out, fmts, lang=lang)
             dur = round(time.time() - t0, 3)
             ui.inc_stat("success")
             ui.inc_stat("done")
             ui.inc_stat("files_indexed", len(files))
-            ui.push_event("OK", f"Generated {len(files)} report file(s) in {dur}s")
+            ui.push_event("OK", f"Generated {len(files)} report file(s) ({lang}) in {dur}s")
             ui.render()
 
             ctx.state.data["extensions"]["report"] = {
                 "files": {k: str(v) for k, v in files.items()},
+                "lang": lang,
                 "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             }
             ctx.state.save()
-            return {"duration_sec": dur, "files": {k: str(v) for k, v in files.items()}}
+            return {"duration_sec": dur, "lang": lang, "files": {k: str(v) for k, v in files.items()}}
         finally:
             db.close()
             if owns_ui:

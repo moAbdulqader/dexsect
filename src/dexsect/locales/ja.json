@@ -1,0 +1,50 @@
+{
+  "lang": "ja",
+  "dir": "ltr",
+  "name": "日本語",
+  "ui": {
+    "report_title": "DexSect 静的解析レポート",
+    "subtitle_target": "対象",
+    "subtitle_profile": "プロファイル",
+    "subtitle_generated": "生成日時",
+    "btn_export_json": "JSON エクスポート",
+    "btn_theme": "テーマ切替",
+    "btn_copy": "コピー",
+    "btn_copied": "コピー完了!",
+    "btn_load_more": "さらに表示",
+    "search_placeholder": "値、カタログID、クラス名、ファイルパスで検索...",
+    "all_units": "すべてのユニット",
+    "all_layers": "すべてのレイヤー",
+    "show_limit": "表示数",
+    "showing_note": "\"{section}\" 内の {shown} / {filtered} 件を表示中（全データは 10_Analysis/findings.db に保存）",
+    "capped_note": "ブラウザ負荷軽減のため {cap} 件までに制限されています。全件は CLI から取得できます。",
+    "empty_rows": "現在のフィルター条件に一致する結果はありません。",
+    "col_id": "カタログ ID",
+    "col_unit": "ユニット",
+    "col_layer": "レイヤー",
+    "col_title": "項目",
+    "col_value": "抽出値",
+    "col_source": "ソース / 行"
+  },
+  "kpis": {
+    "total_findings": "総検出数",
+    "units": "APK ユニット",
+    "domains": "検出ドメイン",
+    "catalog_ids": "カタログ ID",
+    "permissions": "権限",
+    "components": "コンポーネント",
+    "network": "ネットワーク / URL",
+    "security": "セキュリティ指標"
+  },
+  "sections": {
+    "overview": "概要と基本情報",
+    "permissions": "権限",
+    "components": "Android コンポーネント",
+    "intents": "Intent / ディープリンク",
+    "network": "ネットワーク・URL・設定",
+    "code": "コードと復元状況",
+    "security": "セキュリティ指標",
+    "native_fw": "ネイティブ / フレームワーク",
+    "assets_db": "アセット / データベース"
+  }
+}

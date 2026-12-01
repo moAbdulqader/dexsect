@@ -1,18 +1,21 @@
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from . import __version__
 from .core.config import USER_CONFIG_PATH, RunConfig, discover_tools, load_user_config
 from .core.context import PipelineContext, WorkspaceState
+from .core.i18n import available_locales
 from .core.pipeline import UNPACK_PHASE_ORDER, PipelineEngine, build_default_registry, resolve_phases
-from .core.ui import TerminalDashboard
-from .core.utils import format_duration
+from .core.ui import Colors, TerminalDashboard
+from .core.utils import format_duration, safe_slug
 from .parsers.axml import decode_axml_file, is_binary_axml
+from .parsers.bundle import peek_package_identity
 from .phases.base import bootstrap_external_target
 from .plugins.inspect import InspectPlugin
 from .plugins.report import ReportPlugin
@@ -22,15 +25,17 @@ from .storage.findings_db import FindingsDB, format_findings_output
 SUBCOMMANDS = {
     "unpack", "run", "decode", "decompile",
     "fingerprint", "framework", "native", "map", "doctor",
-    "inspect", "query", "search", "report", "catalog",
+    "inspect", "query", "search", "report", "catalog", "help",
 }
 
 VALUE_FLAGS = {
     "-o", "--output", "--only", "--skip", "-j", "--jobs",
     "--jadx-jobs", "-d", "--max-depth", "--java-xmx",
     "--profile", "--unit", "--id", "--domain", "--layer",
-    "--match", "--regex", "--format", "--limit",
+    "--match", "--regex", "--format", "--limit", "--lang",
 }
+
+SEQ_DIR_RE = re.compile(r"^(\d+)_")
 
 
 def _find_first_positional(argv: List[str]) -> Optional[str]:
@@ -52,14 +57,67 @@ def _find_first_positional(argv: List[str]) -> Optional[str]:
     return None
 
 
+def _get_runs_root(prefs: Dict[str, Any]) -> Path:
+    custom = prefs.get("runs_dir")
+    if custom:
+        return Path(str(custom)).expanduser().resolve()
+    cwd = Path.cwd()
+    if cwd.name == "dexsect_runs":
+        return cwd
+    return cwd / "dexsect_runs"
+
+
+def _build_numbered_run_dir(target: Path, runs_root: Path) -> Path:
+    max_seq = 0
+    if runs_root.is_dir():
+        for entry in runs_root.iterdir():
+            if entry.is_dir():
+                m = SEQ_DIR_RE.match(entry.name)
+                if m:
+                    max_seq = max(max_seq, int(m.group(1)))
+    seq = max_seq + 1
+    date_str = time.strftime("%Y%m%d")
+
+    pkg, ver = peek_package_identity(target)
+    pkg_slug = safe_slug(pkg, max_len=64, fallback=safe_slug(target.stem))
+    ver_slug = safe_slug(ver, max_len=24, fallback="") if ver else ""
+    folder_name = f"{seq:02d}_{pkg_slug}_{ver_slug}-{date_str}" if ver_slug else f"{seq:02d}_{pkg_slug}-{date_str}"
+    return runs_root / folder_name
+
+
+def _resolve_target_shortcut(raw_target: str, runs_root: Path) -> Path:
+    p = Path(raw_target).expanduser()
+    if p.exists():
+        return p.resolve()
+
+    if runs_root.is_dir():
+        if raw_target.lower() == "latest":
+            dirs = [d for d in runs_root.iterdir() if d.is_dir() and (d / "workspace.json").is_file()]
+            if dirs:
+                return max(dirs, key=lambda d: d.stat().st_mtime).resolve()
+        if raw_target.isdigit():
+            prefix = f"{int(raw_target):02d}_"
+            matches = sorted(d for d in runs_root.iterdir() if d.is_dir() and d.name.startswith(prefix))
+            if matches:
+                return matches[-1].resolve()
+    return p.resolve()
+
+
+def _short_path(path: Path, base: Optional[Path] = None) -> str:
+    try:
+        return str(path.relative_to(base or Path.cwd()))
+    except ValueError:
+        return str(path)
+
+
 def _add_common_flags(p: argparse.ArgumentParser) -> None:
-    p.add_argument("-o", "--output", default=None, help="Output workspace directory")
-    p.add_argument("-j", "--jobs", type=int, default=None, choices=range(1, 9), metavar="1-8", help="Apktool parallel jobs")
-    p.add_argument("--jadx-jobs", type=int, default=None, choices=range(1, 9), metavar="1-8", help="JADX decompiler threads")
-    p.add_argument("-d", "--max-depth", type=int, default=None, help="Max embedded APK recursion depth")
-    p.add_argument("--java-xmx", default=None, help="JVM max heap size for Apktool/JADX (e.g., 1536m, 2g)")
+    p.add_argument("-o", "--output", default=None, help="Custom output workspace directory (bypasses auto-numbering)")
+    p.add_argument("-j", "--jobs", type=int, default=None, choices=range(1, 9), metavar="1-8", help="Apktool parallel jobs [default: 2]")
+    p.add_argument("--jadx-jobs", type=int, default=None, choices=range(1, 9), metavar="1-8", help="JADX decompiler threads [default: 2]")
+    p.add_argument("-d", "--max-depth", type=int, default=None, help="Max embedded APK recursion depth [default: 10]")
+    p.add_argument("--java-xmx", default=None, help="JVM max heap size for Apktool/JADX (e.g. 1536m, 2g)")
     p.add_argument("--resume", action="store_true", help="Resume an existing interrupted workspace")
-    p.add_argument("--deobf", action="store_true", help="Enable JADX deobfuscation")
+    p.add_argument("--deobf", action="store_true", help="Enable JADX deobfuscation (--deobf)")
     p.add_argument("--jadx-with-res", action="store_true", help="Also decode resources inside JADX")
     p.add_argument("--all-so", action="store_true", help="Inspect framework .so libs in addition to custom .so libs")
     p.add_argument("--quiet", "-q", action="store_true", help="Suppress interactive terminal dashboard")
@@ -67,19 +125,49 @@ def _add_common_flags(p: argparse.ArgumentParser) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    locs = available_locales()
+    top_epilog = f"""
+WORKFLOW & DEFAULTS:
+  Running 'dexsect app.apk' unpacks the APK into:
+    ./dexsect_runs/01_<package>_<version>-<YYYYMMDD>/
+  By default, only unpacking runs (fast & clean). Add '--inspect --report'
+  to run the 152-item static catalog inspection and build HTML/MD/JSON reports.
+  After unpacking, refer to any run by its number (e.g. '01') or 'latest'!
+
+POPULAR RECIPES (HOW TO VIEW & EXTRACT RESULTS):
+  1. Unpack + inspect + Arabic HTML report in one command:
+       dexsect app.apk --inspect --report --lang ar
+
+  2. See which Catalog IDs were found in run #01:
+       dexsect query 01 --summary
+
+  3. Extract unprotected exported activities as JSON:
+       dexsect query 01 --id ACT-005 --format json -o exported_acts.json
+
+  4. Extract all unique domains or URLs to a clean text file:
+       dexsect query 01 --id NET-001 --format values -o domains.txt
+       dexsect query 01 --id URL-001 --layer native,assets --unique
+
+  5. Search across everything (Java, Manifest, Resources, Native, Frameworks):
+       dexsect search 01 firebase --format table
+
+  6. Standalone file tools (no full APK pipeline needed):
+       dexsect decode AndroidManifest.xml          (Binary AXML -> XML)
+       dexsect decompile classes2.dex              (Standalone DEX -> Java)
+       dexsect framework index.android.bundle      (Hermes/JS unpack)
+       dexsect native libfoo.so                    (ELF headers & JNI)
+
+MORE HELP:
+  dexsect help [query|phases|standalone|examples]   Detailed guides & cheat-sheets
+  dexsect <command> --help                          Options & examples per command
+  dexsect catalog                                   Browse all 152 Catalog IDs
+  Report Languages Available: {', '.join(locs)}
+"""
+
     parser = argparse.ArgumentParser(
         prog="dexsect",
-        description="DexSect - Modular Android Unpacking, Deep Inspection & Reporting Toolkit",
-        epilog=(
-            "Examples:\n"
-            "  dexsect app.apk                                     Unpack everything\n"
-            "  dexsect app.apk --inspect --report                  Unpack + inspect + HTML/MD/JSON report\n"
-            "  dexsect inspect ./dexsect_runs/app_*                Run deep static catalog inspection\n"
-            "  dexsect query ./ws --id ACT-005 --format json       Extract specific catalog IDs to JSON\n"
-            "  dexsect search ./ws firebase --format table         Fast FTS5 search across findings\n"
-            "  dexsect report ./ws                                 Generate interactive HTML/MD/JSON report\n"
-            "  dexsect catalog --domain Permissions                Browse official extraction catalog\n"
-        ),
+        description=f"DexSect v{__version__} - Modular Android Unpacking, Static Inspection & Reporting Toolkit",
+        epilog=top_epilog,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
@@ -88,104 +176,334 @@ def build_parser() -> argparse.ArgumentParser:
 
     # unpack / run
     for cname in ("unpack", "run"):
-        sp = sub.add_parser(cname, help="Run customizable unpack pipeline (optionally chain --inspect --report)")
-        sp.add_argument("target", help="APK, XAPK/APKS/APKM, DEX, SO, Bundle, decoded dir, or workspace")
-        sp.add_argument("--only", default="", help=f"Comma-separated phases to run: {','.join(UNPACK_PHASE_ORDER)}")
-        sp.add_argument("--skip", default="", help="Comma-separated phases or sub-tasks to skip")
-        sp.add_argument("--inspect", action="store_true", help="Run Catalog Inspection plugin after unpacking")
-        sp.add_argument("--report", action="store_true", help="Generate Analysis Reports (HTML/MD/JSON) after inspection")
-        sp.add_argument("--profile", choices=["fast", "standard", "deep"], default="standard", help="Inspection profile")
+        sp = sub.add_parser(
+            cname,
+            help="Unpack APK/Bundle/Dir (default command when passing a file directly)",
+            epilog=(
+                "Examples:\n"
+                "  dexsect app.apk                              Full unpack pipeline\n"
+                "  dexsect app.apk --inspect --report           Unpack + inspect + HTML/MD/JSON\n"
+                "  dexsect app.xapk --skip lang-splits -j 4     Skip language splits\n"
+                "  dexsect app.apk --only decode,native,map     Run only selected phases\n"
+                "  dexsect app.apk --skip smali,so-strings      Skip heavy sub-tasks\n"
+            ),
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
+        sp.add_argument("target", help="APK, XAPK/APKS/APKM, DEX, SO, Bundle, decoded dir, run ID (01/latest), or workspace")
+        sp.add_argument("--only", default="", help=f"Comma-separated phases: {','.join(UNPACK_PHASE_ORDER)}")
+        sp.add_argument("--skip", default="", help="Skip phases or sub-tasks (smali,res,lang-splits,embedded,debug-info,inventory,disasm,so-strings)")
+        sp.add_argument("--inspect", action="store_true", help="Run static Catalog Inspection after unpacking")
+        sp.add_argument("--report", action="store_true", help="Generate HTML/MD/JSON reports after inspection")
+        sp.add_argument("--profile", choices=["fast", "standard", "deep"], default="standard", help="Inspection depth profile [default: standard]")
+        sp.add_argument("--lang", default="en", help=f"Report language ({', '.join(locs)}) [default: en]")
         _add_common_flags(sp)
 
     # decode
-    sp_dec = sub.add_parser("decode", help="Decode APK/Bundle with Apktool OR decode binary AndroidManifest.xml")
+    sp_dec = sub.add_parser(
+        "decode",
+        help="Decode APK/Bundle via Apktool OR decode binary AndroidManifest.xml",
+        epilog=(
+            "Examples:\n"
+            "  dexsect decode app.apk\n"
+            "  dexsect decode AndroidManifest.xml -o decoded.xml\n"
+            "  dexsect decode app.xapk --skip lang-splits,smali\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     sp_dec.add_argument("target", help=".apk, .xapk/.apks/.apkm, or binary XML file")
     sp_dec.add_argument("--skip", default="", help="Skip sub-tasks (smali,res,lang-splits,embedded,debug-info,inventory)")
     _add_common_flags(sp_dec)
 
     # decompile
-    sp_jadx = sub.add_parser("decompile", help="Decompile APK or standalone .dex file via JADX")
-    sp_jadx.add_argument("target", help=".apk, .dex, or existing decoded/workspace directory")
+    sp_jadx = sub.add_parser(
+        "decompile",
+        help="Decompile APK or standalone .dex file to Java/Kotlin via JADX",
+        epilog=(
+            "Examples:\n"
+            "  dexsect decompile classes.dex\n"
+            "  dexsect decompile 01 --jadx-jobs 1 --java-xmx 1536m --deobf\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sp_jadx.add_argument("target", help=".apk, .dex, run ID (01/latest), or workspace directory")
     _add_common_flags(sp_jadx)
 
     # fingerprint
-    sp_fp = sub.add_parser("fingerprint", help="Fingerprint frameworks, packers, and native libraries")
-    sp_fp.add_argument("target", help=".apk, .xapk, or unpacked directory")
+    sp_fp = sub.add_parser(
+        "fingerprint",
+        help="Detect frameworks (Flutter/RN/Unity/Web), Hermes version, and packers",
+        epilog="Examples:\n  dexsect fingerprint app.apk\n  dexsect fingerprint ./old_decoded_dir\n",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sp_fp.add_argument("target", help=".apk, .xapk, run ID, or unpacked directory")
     _add_common_flags(sp_fp)
 
     # framework
-    sp_fw = sub.add_parser("framework", help="Unpack standalone Flutter/RN/Unity/Web/Xamarin files or folders")
+    sp_fw = sub.add_parser(
+        "framework",
+        help="Unpack standalone Flutter/RN/Unity/Web/Xamarin artifacts",
+        epilog="Examples:\n  dexsect framework index.android.bundle\n  dexsect framework libapp.so\n  dexsect framework ./assets/www\n",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     sp_fw.add_argument("target", help="index.android.bundle, libapp.so, global-metadata.dat, .dll, www/, or workspace")
-    sp_fw.add_argument("--skip", default="", help="Skip sub-tasks (e.g., disasm)")
+    sp_fw.add_argument("--skip", default="", help="Skip sub-tasks (e.g. disasm)")
     _add_common_flags(sp_fw)
 
     # native
-    sp_nat = sub.add_parser("native", help="Unpack ELF32/64 metadata, JNI symbols, exports & strings from .so")
-    sp_nat.add_argument("target", help=".so file, lib/ directory, or unpacked workspace")
-    sp_nat.add_argument("--skip", default="", help="Skip sub-tasks (e.g., so-strings)")
+    sp_nat = sub.add_parser(
+        "native",
+        help="Unpack ELF32/64 metadata, DT_NEEDED, exports/imports, JNI & strings from .so",
+        epilog="Examples:\n  dexsect native libnative.so\n  dexsect native 01 --all-so\n",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sp_nat.add_argument("target", help=".so file, lib/ directory, run ID, or unpacked workspace")
+    sp_nat.add_argument("--skip", default="", help="Skip sub-tasks (e.g. so-strings)")
     _add_common_flags(sp_nat)
 
     # map
     sp_map = sub.add_parser("map", help="Regenerate UNPACK_MAP.txt and UNPACK_MAP.md from a workspace")
-    sp_map.add_argument("target", help="Existing DexSect workspace directory")
+    sp_map.add_argument("target", help="Workspace directory, run ID (01), or 'latest'")
     sp_map.add_argument("-q", "--quiet", action="store_true")
     sp_map.add_argument("--no-color", action="store_true")
 
     # inspect
-    sp_ins = sub.add_parser("inspect", help="Run catalog-driven static inspection on an APK or unpacked workspace")
-    sp_ins.add_argument("target", help="DexSect workspace, unpacked dir, or raw .apk/.xapk")
-    sp_ins.add_argument("--profile", choices=["fast", "standard", "deep"], default="standard", help="Extraction depth profile")
-    sp_ins.add_argument("--only", default="", help="Comma-separated inspector names, domains, or catalog IDs (e.g. manifest,signing,ACT-005)")
-    sp_ins.add_argument("--skip", default="", help="Comma-separated inspector names, domains, or catalog IDs to skip")
-    sp_ins.add_argument("--unit", default=None, help="Restrict inspection to a specific unit ID (e.g. 0001)")
-    sp_ins.add_argument("--report", action="store_true", help="Automatically generate HTML/MD/JSON reports afterward")
+    sp_ins = sub.add_parser(
+        "inspect",
+        help="Run 152-item catalog inspection into findings.db",
+        epilog=(
+            "Examples:\n"
+            "  dexsect inspect 01 --report --lang ar\n"
+            "  dexsect inspect app.apk --profile deep --report\n"
+            "  dexsect inspect 01 --only manifest,signing,ACT-005\n"
+            "  dexsect inspect 01 --skip scanner --unit 0001\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sp_ins.add_argument("target", help="Workspace, run ID (01/latest), unpacked dir, or raw .apk/.xapk")
+    sp_ins.add_argument("--profile", choices=["fast", "standard", "deep"], default="standard", help="Depth profile [default: standard]")
+    sp_ins.add_argument("--only", default="", help="Run only specific inspectors, domains, or catalog IDs")
+    sp_ins.add_argument("--skip", default="", help="Skip specific inspectors, domains, or catalog IDs")
+    sp_ins.add_argument("--unit", default=None, help="Restrict inspection to a single unit ID (e.g. 0001)")
+    sp_ins.add_argument("--report", action="store_true", help="Generate HTML/MD/JSON reports afterward")
+    sp_ins.add_argument("--lang", default="en", help=f"Report language ({', '.join(locs)}) [default: en]")
     _add_common_flags(sp_ins)
 
     # query
-    sp_qry = sub.add_parser("query", help="Filter, extract, and export specific findings from findings.db")
-    sp_qry.add_argument("target", help="Inspected DexSect workspace directory (or findings.db path)")
-    sp_qry.add_argument("--id", default="", help="Comma-separated catalog IDs or prefixes (e.g. ACT-005,PER-001,URL-*)")
-    sp_qry.add_argument("--domain", default="", help="Comma-separated domain names (e.g. Permissions,Components)")
-    sp_qry.add_argument("--unit", default="", help="Comma-separated unit IDs (e.g. 0001,0002)")
-    sp_qry.add_argument("--layer", default="", help="Comma-separated layers (manifest,java,smali,native,resources,assets,framework)")
+    sp_qry = sub.add_parser(
+        "query",
+        help="Filter, summarize, extract, and export findings from findings.db",
+        epilog=(
+            "Examples:\n"
+            "  dexsect query 01 --summary                          List all available IDs & counts\n"
+            "  dexsect query 01 --id ACT-005                       View unprotected exported activities\n"
+            "  dexsect query 01 --id URL-001 --layer java --unique Unique URLs found in Java\n"
+            "  dexsect query 01 --id NET-001 --format values -o domains.txt\n"
+            "  dexsect query 01 --domain Permissions --format csv -o perms.csv\n"
+            "  dexsect query 01 --id NAT-005 --format json\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sp_qry.add_argument("target", help="Workspace, run ID (01/latest), or findings.db path")
+    sp_qry.add_argument("--summary", action="store_true", help="List all Catalog IDs and counts present in this workspace")
+    sp_qry.add_argument("--id", default="", help="Catalog ID(s) or prefixes (e.g. ACT-005,PER-001,URL-*)")
+    sp_qry.add_argument("--domain", default="", help="Filter by domain(s) (e.g. Permissions,Components)")
+    sp_qry.add_argument("--unit", default="", help="Filter by unit ID(s) (e.g. 0001,0002)")
+    sp_qry.add_argument("--layer", default="", help="Filter by layer(s) (manifest,java,smali,dex,native,resources,assets,framework)")
     sp_qry.add_argument("--match", default=None, help="Substring / FTS5 filter")
     sp_qry.add_argument("--regex", default=None, help="Regex filter on value/title/file")
-    sp_qry.add_argument("--format", choices=["table", "values", "json", "jsonl", "csv", "tsv", "md"], default="table", help="Output format")
-    sp_qry.add_argument("--limit", type=int, default=200, help="Max rows (0 for unlimited, default: 200)")
-    sp_qry.add_argument("-o", "--output", default=None, help="Write extracted output directly to file")
+    sp_qry.add_argument("--unique", action="store_true", help="Deduplicate identical values across any output format")
+    sp_qry.add_argument("--format", choices=["table", "values", "json", "jsonl", "csv", "tsv", "md"], default="table", help="Output format [default: table]")
+    sp_qry.add_argument("--limit", type=int, default=200, help="Max rows (0 = unlimited) [default: 200]")
+    sp_qry.add_argument("-o", "--output", default=None, help="Save extracted output directly to file")
 
     # search
-    sp_src = sub.add_parser("search", help="Search across indexed findings or deep strings in a workspace")
-    sp_src.add_argument("target", help="Inspected DexSect workspace directory")
-    sp_src.add_argument("query_text", help="Search text or pattern")
+    sp_src = sub.add_parser(
+        "search",
+        help="Fast FTS5 or regex search across all extracted findings or deep strings",
+        epilog=(
+            "Examples:\n"
+            "  dexsect search 01 firebase\n"
+            "  dexsect search latest \"https://.*api\" --regex --format values\n"
+            "  dexsect search 01 secret_key --strings --layer java\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sp_src.add_argument("target", help="Workspace, run ID (01/latest), or findings.db path")
+    sp_src.add_argument("query_text", help="Text or regex pattern to search")
     sp_src.add_argument("--strings", action="store_true", help="Search raw strings_index table (from --profile deep)")
-    sp_src.add_argument("--regex", action="store_true", help="Treat query_text as regular expression")
+    sp_src.add_argument("--regex", action="store_true", help="Interpret query_text as regular expression")
     sp_src.add_argument("--unit", default="", help="Filter by unit ID(s)")
     sp_src.add_argument("--layer", default="", help="Filter by layer(s)")
+    sp_src.add_argument("--unique", action="store_true", help="Deduplicate matching values")
     sp_src.add_argument("--format", choices=["table", "values", "json", "jsonl", "csv", "tsv", "md"], default="table")
-    sp_src.add_argument("--limit", type=int, default=100, help="Max rows (0 for unlimited, default: 100)")
+    sp_src.add_argument("--limit", type=int, default=100, help="Max rows (0 = unlimited) [default: 100]")
     sp_src.add_argument("-o", "--output", default=None, help="Save search results to file")
 
     # report
-    sp_rpt = sub.add_parser("report", help="Generate interactive HTML, Markdown, and JSON analysis reports")
-    sp_rpt.add_argument("target", help="DexSect workspace (auto-runs inspect if findings.db is missing)")
-    sp_rpt.add_argument("--format", choices=["all", "html", "md", "json"], default="all", help="Report format(s)")
+    sp_rpt = sub.add_parser(
+        "report",
+        help="Generate interactive HTML (en/ar), Markdown, and JSON reports",
+        epilog=(
+            "Examples:\n"
+            "  dexsect report 01\n"
+            "  dexsect report 01 --lang ar\n"
+            "  dexsect report latest --format html -o ./out_reports\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sp_rpt.add_argument("target", help="Workspace, run ID (01/latest) (auto-runs inspect if findings.db missing)")
+    sp_rpt.add_argument("--format", choices=["all", "html", "md", "json"], default="all", help="Report format [default: all]")
+    sp_rpt.add_argument("--lang", default="en", help=f"HTML report language ({', '.join(locs)}) [default: en]")
     sp_rpt.add_argument("--profile", choices=["fast", "standard", "deep"], default="standard", help="Profile if auto-inspect runs")
-    sp_rpt.add_argument("-o", "--output", default=None, help="Custom directory to write reports")
+    sp_rpt.add_argument("-o", "--output", default=None, help="Custom output folder for reports")
     sp_rpt.add_argument("-q", "--quiet", action="store_true")
     sp_rpt.add_argument("--no-color", action="store_true")
 
     # catalog
-    sp_cat = sub.add_parser("catalog", help="Browse the official DexSect Extraction Catalog specifications")
-    sp_cat.add_argument("--domain", default="", help="Filter by domain substring")
+    sp_cat = sub.add_parser(
+        "catalog",
+        help="Browse the official 152-item Extraction Catalog",
+        epilog="Examples:\n  dexsect catalog\n  dexsect catalog --domain Security\n  dexsect catalog --id SIG --format json\n",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sp_cat.add_argument("--domain", default="", help="Filter by domain name")
     sp_cat.add_argument("--profile", choices=["fast", "standard", "deep", "future"], default=None)
-    sp_cat.add_argument("--id", default="", help="Filter by catalog ID prefix (e.g. SIG, ACT, SEC)")
+    sp_cat.add_argument("--id", default="", help="Filter by ID prefix (e.g. ACT, SIG, NAT)")
     sp_cat.add_argument("--format", choices=["table", "json"], default="table")
 
+    # help
+    sp_hlp = sub.add_parser("help", help="Show detailed usage guides (topics: query, phases, standalone, examples)")
+    sp_hlp.add_argument("topic", nargs="?", default="overview", help="Topic: overview, query, phases, standalone, examples")
+
     # doctor
-    sub.add_parser("doctor", help="Inspect installed tools, optional unpackers, and environment health")
+    sub.add_parser("doctor", help="Audit installed tools, optional unpackers, locales & environment")
 
     return parser
+
+
+def _cmd_help_topic(topic: str) -> int:
+    t = (topic or "overview").lower()
+    if t == "query":
+        print("""
+DexSect :: Query & Result Extraction Guide
+====================================================================
+1. First, list what Catalog IDs were actually extracted in your run:
+     dexsect query 01 --summary
+     dexsect query latest --summary
+
+2. Extract by Catalog ID (--id) or Domain (--domain):
+     dexsect query 01 --id ACT-005                    # Unprotected exported activities
+     dexsect query 01 --id PER-001                    # Requested permissions
+     dexsect query 01 --id SIG-002,SIG-004            # Signing cert subject & SHA256
+     dexsect query 01 --id URL-001 --layer java       # URLs specifically from Java
+     dexsect query 01 --id NAT-005                    # JNI native bridge functions
+     dexsect query 01 --domain "Security Indicators"  # All security code/manifest hits
+
+3. Control output format (--format) & export (-o):
+     --format table    Readable terminal table (default)
+     --format values   Unique raw values line-by-line (great for wordlists/grep)
+     --format json     Full structured JSON with file/line/class provenance
+     --format jsonl    One JSON object per line
+     --format csv/tsv  Spreadsheet-ready export
+     --format md       Markdown table
+     --unique          Deduplicate values across any format
+
+4. Search everything at once:
+     dexsect search 01 firebase
+     dexsect search 01 "AIza|AKIA" --regex --format json -o keys.json
+     dexsect search 01 token --strings                # Requires --profile deep during inspect
+====================================================================
+""")
+        return 0
+
+    if t == "phases":
+        print("""
+DexSect :: Pipeline Phases & Granular Customization
+====================================================================
+Default Unpack Order:
+  decode -> decompile -> fingerprint -> frameworks -> native -> map
+
+1. Run ONLY specific phases (--only):
+     dexsect app.apk --only decode,fingerprint,map
+     dexsect app.apk --only decode,native,map
+
+2. Skip whole phases OR granular sub-tasks (--skip):
+     Whole phases : decode, decompile, fingerprint, frameworks, native, map
+     Sub-tasks    :
+       smali       Skip Baksmali disassembly in Apktool (faster decode)
+       res         Skip resource decoding in Apktool
+       debug-info  Omit .local/.param/.line directives in Smali
+       lang-splits Skip split_config.<lang>.apk inside .xapk/.apks
+       embedded    Do not unpack nested APKs found inside assets/
+       inventory   Skip files.tsv indexing
+       disasm      Skip Hermes .hasm disassembly
+       so-strings  Skip extracting raw strings from .so files
+
+   Examples:
+     dexsect app.xapk --skip lang-splits,so-strings
+     dexsect app.apk --skip smali --inspect --report
+====================================================================
+""")
+        return 0
+
+    if t == "standalone":
+        print("""
+DexSect :: Standalone Single-Artifact Commands
+====================================================================
+DexSect works on individual files outside full APK pipelines:
+
+  * Binary AndroidManifest.xml -> Plain UTF-8 XML:
+      dexsect decode AndroidManifest.xml
+      dexsect decode AndroidManifest.xml -o readable_manifest.xml
+
+  * Standalone .dex -> Java/Kotlin (JADX):
+      dexsect decompile classes2.dex
+
+  * Standalone .so library -> ELF headers, DT_NEEDED, JNI, strings:
+      dexsect native libvidmatecodec.so
+
+  * Standalone Framework file -> Flutter/RN/Hermes/Unity/Web:
+      dexsect framework index.android.bundle
+      dexsect framework libapp.so
+      dexsect framework global-metadata.dat
+      dexsect framework ./www
+
+  * Fast ZIP Fingerprinting (without decoding APK first):
+      dexsect fingerprint app.apk
+
+  * Existing externally-unpacked apktool folder:
+      dexsect ./old_apktool_folder --inspect --report
+====================================================================
+""")
+        return 0
+
+    if t == "examples":
+        print("""
+DexSect :: Complete End-to-End Cheat Sheet
+====================================================================
+# Full unpack + standard inspection + Arabic & English HTML reports:
+  dexsect app.apk --inspect --report
+  dexsect report 01 --lang ar
+
+# Large multi-DEX APK on mobile RAM:
+  dexsect big_app.apk -j 4 --jadx-jobs 1 --java-xmx 1536m --inspect --report
+
+# Resume interrupted unpack:
+  dexsect app.apk -o ./dexsect_runs/01_com.pkg_1.0-20261130 --resume
+
+# Deep inspection (indexes all strings & class map in SQLite FTS5):
+  dexsect inspect 01 --profile deep --report
+
+# Export specific findings:
+  dexsect query 01 --summary
+  dexsect query 01 --id NET-001 --format values -o domains.txt
+  dexsect query 01 --id ACT-005,PRO-007 --format json -o attack_surface.json
+====================================================================
+""")
+        return 0
+
+    build_parser().print_help()
+    return 0
 
 
 def _cmd_doctor() -> int:
@@ -196,6 +514,7 @@ def _cmd_doctor() -> int:
     print(f"Python      : {sys.version.split()[0]} ({sys.executable})")
     print(f"Platform    : {os.uname().sysname} {os.uname().machine}" if hasattr(os, "uname") else sys.platform)
     print(f"User Config : {USER_CONFIG_PATH} ({'found' if USER_CONFIG_PATH.is_file() else 'not set'})")
+    print(f"Locales     : {', '.join(available_locales())}")
     print("-" * 68)
     print(f"{'Tool':<18} {'Status':<10} {'Required For':<24} {'Version / Hint'}")
     print("-" * 68)
@@ -246,21 +565,39 @@ def _resolve_db_path(target: Path) -> Optional[Path]:
     return None
 
 
-def _cmd_query(args: argparse.Namespace) -> int:
-    target = Path(args.target).expanduser().resolve()
+def _cmd_query(args: argparse.Namespace, runs_root: Path) -> int:
+    target = _resolve_target_shortcut(args.target, runs_root)
     db_path = _resolve_db_path(target)
     if not db_path:
-        print(f"[ERROR] findings.db not found for {target}. Run 'dexsect inspect' first.", file=sys.stderr)
+        print(f"[ERROR] findings.db not found for '{args.target}'. Run 'dexsect inspect {args.target}' first.", file=sys.stderr)
         return 1
-
-    cids = [x.strip().upper() for x in args.id.split(",") if x.strip()]
-    doms = [x.strip() for x in args.domain.split(",") if x.strip()]
-    uids = [x.strip() for x in args.unit.split(",") if x.strip()]
-    lyrs = [x.strip() for x in args.layer.split(",") if x.strip()]
-    lim = None if args.limit == 0 else args.limit
 
     db = FindingsDB(db_path)
     try:
+        if args.summary:
+            sum_rows = db.summary_by_catalog()
+            if args.format == "json":
+                print(json.dumps(sum_rows, indent=2, ensure_ascii=False))
+                return 0
+            print(f"Available Findings in: {_short_path(target)}")
+            print("=" * 64)
+            print(f"{'Catalog ID':<12} {'Count':<8} {'Domain'}")
+            print("-" * 64)
+            total = 0
+            for r in sum_rows:
+                total += r["cnt"]
+                print(f"{r['catalog_id']:<12} {r['cnt']:<8} {r['domain']}")
+            print("-" * 64)
+            print(f"Total: {total} findings across {len(sum_rows)} Catalog IDs")
+            print(f"Tip  : dexsect query {target.name[:2] if SEQ_DIR_RE.match(target.name) else _short_path(target)} --id <CATALOG_ID>")
+            return 0
+
+        cids = [x.strip().upper() for x in args.id.split(",") if x.strip()]
+        doms = [x.strip() for x in args.domain.split(",") if x.strip()]
+        uids = [x.strip() for x in args.unit.split(",") if x.strip()]
+        lyrs = [x.strip() for x in args.layer.split(",") if x.strip()]
+        lim = None if args.limit == 0 else args.limit
+
         rows = db.query_findings(
             catalog_ids=cids or None,
             domains=doms or None,
@@ -269,6 +606,7 @@ def _cmd_query(args: argparse.Namespace) -> int:
             text_query=args.match,
             regex_pattern=args.regex,
             limit=lim,
+            unique_only=args.unique,
         )
     finally:
         db.close()
@@ -277,19 +615,19 @@ def _cmd_query(args: argparse.Namespace) -> int:
     if args.output:
         out_p = Path(args.output).expanduser().resolve()
         out_p.parent.mkdir(parents=True, exist_ok=True)
-        out_p.write_text(rendered + "\n", encoding="utf-8")
+        out_p.write_text((rendered + "\n") if rendered else "", encoding="utf-8")
         print(f"[OK] Exported {len(rows)} rows ({args.format}) -> {out_p}")
     else:
-        if rows or args.format not in ('values', 'jsonl'):
+        if rows or args.format not in ("values", "jsonl"):
             print(rendered)
     return 0
 
 
-def _cmd_search(args: argparse.Namespace) -> int:
-    target = Path(args.target).expanduser().resolve()
+def _cmd_search(args: argparse.Namespace, runs_root: Path) -> int:
+    target = _resolve_target_shortcut(args.target, runs_root)
     db_path = _resolve_db_path(target)
     if not db_path:
-        print(f"[ERROR] findings.db not found for {target}. Run 'dexsect inspect' first.", file=sys.stderr)
+        print(f"[ERROR] findings.db not found for '{args.target}'. Run 'dexsect inspect {args.target}' first.", file=sys.stderr)
         return 1
 
     uids = [x.strip() for x in args.unit.split(",") if x.strip()]
@@ -317,6 +655,7 @@ def _cmd_search(args: argparse.Namespace) -> int:
                 text_query=None if args.regex else args.query_text,
                 regex_pattern=args.query_text if args.regex else None,
                 limit=lim,
+                unique_only=args.unique,
             )
     finally:
         db.close()
@@ -325,10 +664,10 @@ def _cmd_search(args: argparse.Namespace) -> int:
     if args.output:
         out_p = Path(args.output).expanduser().resolve()
         out_p.parent.mkdir(parents=True, exist_ok=True)
-        out_p.write_text(rendered + "\n", encoding="utf-8")
+        out_p.write_text((rendered + "\n") if rendered else "", encoding="utf-8")
         print(f"[OK] Saved {len(rows)} search results ({args.format}) -> {out_p}")
     else:
-        if rows or args.format not in ('values', 'jsonl'):
+        if rows or args.format not in ("values", "jsonl"):
             print(rendered)
     return 0
 
@@ -351,13 +690,75 @@ def _handle_binary_xml(target: Path, output: Optional[str]) -> int:
     return 0
 
 
-def _resolve_output_dir(target: Path, explicit_out: Optional[str]) -> Path:
+def _resolve_output_dir(target: Path, explicit_out: Optional[str], runs_root: Path) -> Path:
     if explicit_out:
         return Path(explicit_out).expanduser().resolve()
     if target.is_dir() and (target / "workspace.json").is_file():
         return target
-    ts = time.strftime("%Y%m%d_%H%M%S")
-    return Path.cwd() / "dexsect_runs" / f"{target.stem}_{ts}"
+    return _build_numbered_run_dir(target, runs_root)
+
+
+def _print_clean_summary(
+    state: WorkspaceState,
+    results: Dict[str, Any],
+    ins_res: Optional[Dict[str, Any]],
+    rpt_res: Optional[Dict[str, Any]],
+    elapsed: float,
+    no_color: bool,
+) -> None:
+    c = Colors(enabled=sys.stdout.isatty() and not os.environ.get("NO_COLOR") and not no_color)
+    ws_short = _short_path(state.root)
+    m = SEQ_DIR_RE.match(state.root.name)
+    ws_ref = m.group(1) if m else ws_short
+
+    print("")
+    print(f"{c.CYAN}{c.BOLD}================================================================{c.RESET}")
+    print(f"{c.CYAN}{c.BOLD}  DexSect v{__version__} :: Completed in {format_duration(elapsed)}{c.RESET}")
+    print(f"{c.CYAN}{c.BOLD}================================================================{c.RESET}")
+    print(f"{c.GRAY}Workspace :{c.RESET} {ws_short}")
+
+    if results:
+        print(f"\n{c.BOLD}Phases:{c.RESET}")
+        for pname, pres in results.items():
+            col = c.GREEN if pres.status == "COMPLETED" else (c.RED if pres.status == "FAILED" else c.YELLOW)
+            extra = ""
+            if pname == "decode" and pres.details:
+                extra = f"({pres.details.get('files_indexed', 0)} files)"
+            elif pname == "decompile" and pres.details:
+                extra = f"({pres.details.get('java_files', 0)} java files)"
+            elif pname == "native" and pres.details:
+                extra = f"({pres.details.get('libs_processed', 0)} libs, {pres.details.get('total_jni_symbols', 0)} JNI)"
+            print(f"  - {pname:<12} {col}{pres.status:<11}{c.RESET} {format_duration(pres.duration_sec)} {c.GRAY}{extra}{c.RESET}")
+
+    if ins_res:
+        tot_f = sum(ins_res["counts_by_domain"].values())
+        dom_n = len(ins_res["counts_by_domain"])
+        print(f"  - {'inspect':<12} {c.GREEN}{'COMPLETED':<11}{c.RESET} {ins_res['duration_sec']}s {c.GRAY}({tot_f} findings across {dom_n} domains){c.RESET}")
+
+    print(f"\n{c.BOLD}Key Outputs:{c.RESET}")
+    if (state.report_dir / "UNPACK_MAP.txt").is_file():
+        print(f"  * Unpack Map  : {_short_path(state.report_dir / 'UNPACK_MAP.txt', state.root)}")
+    if (state.root / "10_Analysis" / "findings.db").is_file():
+        print(f"  * Findings DB : 10_Analysis/findings.db")
+    if rpt_res:
+        for k, p in rpt_res["files"].items():
+            print(f"  * Report {k.upper():<4} : {_short_path(Path(p), state.root)}")
+
+    err_cnt = len(state.data.get("errors", []))
+    if err_cnt:
+        print(f"  * {c.YELLOW}Warnings/Errs: {err_cnt} logged -> 07_Logs/errors.log{c.RESET}")
+
+    print(f"\n{c.BOLD}Next Steps:{c.RESET}")
+    if ins_res or (state.root / "10_Analysis" / "findings.db").is_file():
+        print(f"  dexsect query {ws_ref} --summary")
+        print(f"  dexsect query {ws_ref} --id ACT-005,NET-001 --format table")
+        print(f"  dexsect search {ws_ref} <keyword>")
+        if not rpt_res:
+            print(f"  dexsect report {ws_ref} --lang ar")
+    else:
+        print(f"  dexsect inspect {ws_ref} --report")
+        print(f"  cat {ws_short}/09_Reports/UNPACK_MAP.txt")
+    print(f"{c.CYAN}{c.BOLD}================================================================{c.RESET}")
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -373,24 +774,29 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(raw_argv)
 
+    if args.command == "help":
+        return _cmd_help_topic(args.topic)
     if args.command == "doctor":
         return _cmd_doctor()
     if args.command == "catalog":
         return _cmd_catalog(args)
-    if args.command == "query":
-        return _cmd_query(args)
-    if args.command == "search":
-        return _cmd_search(args)
 
-    target = Path(args.target).expanduser().resolve()
+    prefs = load_user_config()
+    runs_root = _get_runs_root(prefs)
+
+    if args.command == "query":
+        return _cmd_query(args, runs_root)
+    if args.command == "search":
+        return _cmd_search(args, runs_root)
+
+    target = _resolve_target_shortcut(args.target, runs_root)
     if not target.exists():
-        print(f"[ERROR] Target not found: {target}", file=sys.stderr)
+        print(f"[ERROR] Target not found: {args.target}", file=sys.stderr)
         return 1
 
     if args.command in ("decode", "unpack", "run") and target.is_file() and target.suffix.lower() == ".xml":
         return _handle_binary_xml(target, getattr(args, "output", None))
 
-    prefs = load_user_config()
     tools = discover_tools(prefs)
 
     if args.command == "map":
@@ -398,8 +804,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"[ERROR] Valid DexSect workspace not found at: {target}", file=sys.stderr)
             return 1
         cfg = RunConfig(target_path=target, output_dir=target, only_phases=["map"], quiet=args.quiet, no_color=args.no_color, tools=tools, user_prefs=prefs)
-        rc, state, _ = PipelineEngine(build_default_registry()).execute(cfg, ["map"])
-        print(f"[OK] Maps regenerated: {state.report_dir / 'UNPACK_MAP.txt'}")
+        rc, state, results = PipelineEngine(build_default_registry()).execute(cfg, ["map"])
+        if not args.quiet:
+            _print_clean_summary(state, results, None, None, 0.0, args.no_color)
         return rc
 
     if args.command == "report":
@@ -411,26 +818,24 @@ def main(argv: Optional[List[str]] = None) -> int:
         cfg = RunConfig(target_path=target, output_dir=target, quiet=args.quiet, no_color=args.no_color, tools=tools, user_prefs=prefs)
         ui = TerminalDashboard(version=__version__, quiet=args.quiet, no_color=args.no_color)
         ctx = PipelineContext(cfg=cfg, state=state, ui=ui)
+        ins_res = None
         if not (target / "10_Analysis" / "findings.db").is_file():
-            InspectPlugin().execute(ctx, profile=args.profile)
+            ins_res = InspectPlugin().execute(ctx, profile=args.profile)
         custom_out = Path(args.output).expanduser().resolve() if args.output else None
-        rpt_res = ReportPlugin().execute(ctx, formats=[args.format], out_dir=custom_out)
-        print("\n" + "=" * 64)
-        print("DexSect Analysis Reports Generated")
-        print("=" * 64)
-        for k, p in rpt_res["files"].items():
-            print(f"  {k.upper():<6}: {p}")
-        print("=" * 64)
+        rpt_res = ReportPlugin().execute(ctx, formats=[args.format], out_dir=custom_out, lang=args.lang)
+        if not args.quiet:
+            _print_clean_summary(state, {}, ins_res, rpt_res, rpt_res["duration_sec"], args.no_color)
         return 0
 
     if args.command == "inspect":
-        output_dir = _resolve_output_dir(target, args.output)
+        output_dir = _resolve_output_dir(target, args.output, runs_root)
         is_ws = target.is_dir() and (target / "workspace.json").is_file()
         state = WorkspaceState(root=output_dir, target_input=str(target))
+        unpack_results: Dict[str, Any] = {}
+        t0 = time.time()
         if is_ws:
             state.load()
         else:
-            # If user passed a raw .apk/.xapk directly to `dexsect inspect`, unpack first automatically!
             if target.is_file() and target.suffix.lower() in (".apk", ".xapk", ".apks", ".apkm", ".zip"):
                 cfg_u = RunConfig(
                     target_path=target, output_dir=output_dir,
@@ -443,7 +848,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     tools=tools, user_prefs=prefs,
                 )
                 phases = resolve_phases(cfg_u, target, state)
-                rc, state, _ = PipelineEngine(build_default_registry()).execute(cfg_u, phases)
+                rc, state, unpack_results = PipelineEngine(build_default_registry()).execute(cfg_u, phases)
                 if rc != 0:
                     return rc
             else:
@@ -457,28 +862,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         skip_set = {x.strip().lower() for x in args.skip.split(",") if x.strip()}
         ins_res = InspectPlugin().execute(ctx, profile=args.profile, only_filters=only_set, skip_filters=skip_set, unit_filter=args.unit)
 
-        rpt_files = {}
+        rpt_res = None
         if args.report:
-            rpt_files = ReportPlugin().execute(ctx, formats=["all"]).get("files", {})
+            rpt_res = ReportPlugin().execute(ctx, formats=["all"], lang=args.lang)
 
-        print("\n" + "=" * 64)
-        print(f"DexSect Inspection Summary (Profile: {args.profile})")
-        print("=" * 64)
-        for dom, cnt in ins_res["counts_by_domain"].items():
-            print(f"  {dom:<24}: {cnt}")
-        print("-" * 64)
-        print(f"Findings DB : {ins_res['db_path']}")
-        print(f"Summary JSON: {output_dir / '10_Analysis' / 'inspection_summary.json'}")
-        for k, p in rpt_files.items():
-            print(f"Report {k.upper():<4} : {p}")
-        print(f"Elapsed     : {ins_res['duration_sec']}s")
-        print("=" * 64)
+        if not args.quiet:
+            _print_clean_summary(state, unpack_results, ins_res, rpt_res, time.time() - t0, args.no_color)
         return 0
 
-    # Standard unpack / subcommand phase pipeline
     resume = getattr(args, "resume", False)
     explicit_out = getattr(args, "output", None)
-    output_dir = _resolve_output_dir(target, explicit_out)
+    output_dir = _resolve_output_dir(target, explicit_out, runs_root)
 
     is_existing_ws = output_dir.is_dir() and (output_dir / "workspace.json").is_file()
     if args.command in ("unpack", "run") and output_dir.exists() and not resume and not is_existing_ws:
@@ -552,29 +946,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         ctx = PipelineContext(cfg=cfg, state=state, ui=ui)
         ins_res = InspectPlugin().execute(ctx, profile=getattr(args, "profile", "standard"))
         if getattr(args, "report", False):
-            rpt_res = ReportPlugin().execute(ctx, formats=["all"])
+            rpt_res = ReportPlugin().execute(ctx, formats=["all"], lang=getattr(args, "lang", "en"))
 
-    elapsed = time.time() - t0
     if not cfg.quiet:
-        print("\n" + "=" * 64)
-        print(f"DexSect v{__version__} :: Execution Summary")
-        print("=" * 64)
-        for pname, pres in results.items():
-            print(f"  {pname:<12} -> {pres.status:<11} ({format_duration(pres.duration_sec)})")
-        if ins_res:
-            print(f"  {'inspect':<12} -> COMPLETED   ({ins_res['duration_sec']}s | {sum(ins_res['counts_by_domain'].values())} findings)")
-        if rpt_res:
-            print(f"  {'report':<12} -> COMPLETED   ({rpt_res['duration_sec']}s)")
-            for k, p in rpt_res["files"].items():
-                print(f"    * {k.upper():<5}: {p}")
-        print("-" * 64)
-        print(f"Workspace  : {state.root}")
-        print(f"State JSON : {state.state_file}")
-        if (state.report_dir / "UNPACK_MAP.txt").is_file():
-            print(f"Unpack Map : {state.report_dir / 'UNPACK_MAP.txt'}")
-        print(f"Errors Log : {len(state.data.get('errors', []))} recorded ({state.error_log})")
-        print(f"Total Time : {format_duration(elapsed)}")
-        print("=" * 64)
+        _print_clean_summary(state, results, ins_res, rpt_res, time.time() - t0, cfg.no_color)
     return rc
 
 

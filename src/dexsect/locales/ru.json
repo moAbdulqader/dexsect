@@ -1,0 +1,50 @@
+{
+  "lang": "ru",
+  "dir": "ltr",
+  "name": "Русский",
+  "ui": {
+    "report_title": "Отчет статического анализа DexSect",
+    "subtitle_target": "Цель",
+    "subtitle_profile": "Профиль",
+    "subtitle_generated": "Создан",
+    "btn_export_json": "Экспорт JSON",
+    "btn_theme": "Тема",
+    "btn_copy": "Копировать",
+    "btn_copied": "Скопировано!",
+    "btn_load_more": "Показать ещё",
+    "search_placeholder": "Поиск по значению, ID, классу или пути...",
+    "all_units": "Все модули",
+    "all_layers": "Все слои",
+    "show_limit": "Показать",
+    "showing_note": "Показано {shown} из {filtered} строк в \"{section}\" (Полная база: 10_Analysis/findings.db)",
+    "capped_note": "Ограничено {cap} строками для скорости браузера; полная выгрузка через CLI.",
+    "empty_rows": "Нет совпадений по текущим фильтрам.",
+    "col_id": "ID Каталога",
+    "col_unit": "Модуль",
+    "col_layer": "Слой",
+    "col_title": "Элемент",
+    "col_value": "Значение",
+    "col_source": "Источник / Строка"
+  },
+  "kpis": {
+    "total_findings": "Всего находок",
+    "units": "APK модули",
+    "domains": "Категории",
+    "catalog_ids": "ID каталога",
+    "permissions": "Разрешения",
+    "components": "Компоненты",
+    "network": "Сеть и URL",
+    "security": "Безопасность"
+  },
+  "sections": {
+    "overview": "Обзор и метаданные",
+    "permissions": "Разрешения",
+    "components": "Компоненты Android",
+    "intents": "Intents и Deep Links",
+    "network": "Сеть, URL и конфиги",
+    "code": "Код и покрытие",
+    "security": "Индикаторы безопасности",
+    "native_fw": "Native и фреймворки",
+    "assets_db": "Ресурсы и БД"
+  }
+}

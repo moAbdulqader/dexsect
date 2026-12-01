@@ -1,0 +1,50 @@
+{
+  "lang": "zh",
+  "dir": "ltr",
+  "name": "简体中文",
+  "ui": {
+    "report_title": "DexSect 静态分析报告",
+    "subtitle_target": "目标",
+    "subtitle_profile": "分析模式",
+    "subtitle_generated": "生成时间",
+    "btn_export_json": "导出 JSON",
+    "btn_theme": "切换主题",
+    "btn_copy": "复制",
+    "btn_copied": "已复制!",
+    "btn_load_more": "显示更多",
+    "search_placeholder": "搜索值、目录 ID、类名或文件路径...",
+    "all_units": "全部模块",
+    "all_layers": "全部层级",
+    "show_limit": "显示",
+    "showing_note": "正在显示 \"{section}\" 中的 {shown} / {filtered} 条结果（完整数据保存在 10_Analysis/findings.db）",
+    "capped_note": "为保证浏览器流畅，此部分限制显示 {cap} 条；请使用 CLI 查询完整数据。",
+    "empty_rows": "当前筛选条件下无匹配结果。",
+    "col_id": "目录 ID",
+    "col_unit": "模块",
+    "col_layer": "层级",
+    "col_title": "项目",
+    "col_value": "提取值",
+    "col_source": "来源 / 行号"
+  },
+  "kpis": {
+    "total_findings": "发现总数",
+    "units": "APK 模块",
+    "domains": "命中领域",
+    "catalog_ids": "目录条目",
+    "permissions": "权限",
+    "components": "组件",
+    "network": "网络与 URL",
+    "security": "安全指标"
+  },
+  "sections": {
+    "overview": "概览与身份",
+    "permissions": "权限",
+    "components": "Android 组件",
+    "intents": "Intent 与深层链接",
+    "network": "网络、URL 与配置",
+    "code": "代码与恢复差异",
+    "security": "安全指标",
+    "native_fw": "原生库与跨平台框架",
+    "assets_db": "资源资产与数据库"
+  }
+}

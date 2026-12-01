@@ -1,0 +1,50 @@
+{
+  "lang": "en",
+  "dir": "ltr",
+  "name": "English",
+  "ui": {
+    "report_title": "DexSect Static Analysis Report",
+    "subtitle_target": "Target",
+    "subtitle_profile": "Profile",
+    "subtitle_generated": "Generated",
+    "btn_export_json": "Export JSON",
+    "btn_theme": "Theme",
+    "btn_copy": "Copy",
+    "btn_copied": "Copied!",
+    "btn_load_more": "Show More Rows",
+    "search_placeholder": "Search value, Catalog ID, class, or file path...",
+    "all_units": "All Units",
+    "all_layers": "All Layers",
+    "show_limit": "Show",
+    "showing_note": "Showing {shown} of {filtered} rows in \"{section}\" (Full dataset in 10_Analysis/findings.db)",
+    "capped_note": "Section capped at {cap} rows for smooth browser performance; query full data via CLI.",
+    "empty_rows": "No matching findings for current filters.",
+    "col_id": "Catalog ID",
+    "col_unit": "Unit",
+    "col_layer": "Layer",
+    "col_title": "Item",
+    "col_value": "Extracted Value",
+    "col_source": "Source / Line"
+  },
+  "kpis": {
+    "total_findings": "Total Findings",
+    "units": "APK Units",
+    "domains": "Domains Hit",
+    "catalog_ids": "Catalog IDs",
+    "permissions": "Permissions",
+    "components": "Components",
+    "network": "Network & URLs",
+    "security": "Security Indicators"
+  },
+  "sections": {
+    "overview": "Overview & Identity",
+    "permissions": "Permissions",
+    "components": "Android Components",
+    "intents": "Intents & Deep Links",
+    "network": "Network, URLs & Config",
+    "code": "Code & Recovery",
+    "security": "Security Indicators",
+    "native_fw": "Native & Frameworks",
+    "assets_db": "Assets & Databases"
+  }
+}

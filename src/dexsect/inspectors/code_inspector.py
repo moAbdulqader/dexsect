@@ -14,6 +14,18 @@ TYPE_DECL_RE = re.compile(r"\b(?:public|private|protected|abstract|final|static|
 NATIVE_METHOD_RE = re.compile(r"\bnative\s+[\w.<>\[\],\s]+\s+([A-Za-z0-9_$]+)\s*\([^)]*\)")
 PERM_STR_RE = re.compile(r'"((?:android\.permission|[a-z0-9_]+\.permission)\.[A-Z0-9_]+)"')
 
+CODE_PREFILTER_RE = re.compile(
+    r"(?:Intent|Extra|PendingIntent|OkHttpClient|Retrofit|HttpURLConnection|HttpsURLConnection|"
+    r"Volley|RequestQueue|HttpClient|CronetEngine|Socket|WebSocketListener|Proxy|InetAddress|"
+    r"Class\.forName|ClassLoader|System\.load|addJavascriptInterface|evaluateJavascript|loadUrl|"
+    r"SharedPreferences|Database|ContentResolver|LocationManager|CameraManager|AudioRecord|"
+    r"BluetoothAdapter|ClipboardManager|AccessibilityService|getInstalled|queryIntentActivities|"
+    r"X509TrustManager|HostnameVerifier|checkServerTrusted|SSLContext|setJavaScriptEnabled|"
+    r"setAllowFileAccess|setAllowUniversalAccessFromFileURLs|setWebContentsDebuggingEnabled|"
+    r"Cipher\.getInstance|MessageDigest\.getInstance|SecretKeySpec|IvParameterSpec|KeyStore\.getInstance|"
+    r"/su|noshufou|xposed|frida-server|isDebuggerConnected|RootBeer|ro\.kernel\.qemu|ObjectInputStream)"
+)
+
 CODE_RULES: List[Tuple[str, str, str, str, re.Pattern, str]] = [
     ("INT-005", "Intents & Deep Links", "Code", "Intent Call", re.compile(r"\bnew\s+Intent\s*\(|\.\s*(?:setAction|setComponent|setClassName)\s*\("), "standard"),
     ("INT-006", "Intents & Deep Links", "Code", "Intent Extra", re.compile(r'\.\s*(?:putExtra|getStringExtra|getIntExtra|getBooleanExtra)\s*\(\s*"([^"]+)"'), "deep"),
@@ -58,7 +70,6 @@ class CodeInspector(BaseInspector):
         findings: List[FindingItem] = []
         summary: Dict[str, Any] = {}
 
-        # Load manifest-declared permissions for PER-011 correlation
         manifest_perms: Dict[str, Set[str]] = {}
         for r in db.query_findings(catalog_ids=["PER-001", "PER-006"]):
             manifest_perms.setdefault(r["unit_id"], set()).add(r["value"])
@@ -98,8 +109,9 @@ class CodeInspector(BaseInspector):
                         scanned_src_cnt += 1
                         if time.time() - last_tick >= 0.3:
                             last_tick = time.time()
-                            ctx.ui.push_stream(f'Scanning [{scanned_src_cnt}]: {fn}')
+                            ctx.ui.push_stream(f"Scanning [{scanned_src_cnt}]: {fn}")
                             ctx.ui.render()
+
                         rel_cls = fp.relative_to(src_scan_root).with_suffix("").as_posix()
                         java_rel_classes.add(rel_cls)
 
@@ -155,25 +167,25 @@ class CodeInspector(BaseInspector):
                                         value=p_str, file_path=str(fp), line_no=ln_no, class_name=primary_cls,
                                     ))
 
-                            for cid, dom, sub, title, rx, min_prof in CODE_RULES:
-                                if min_prof == "deep" and profile != "deep":
-                                    continue
-                                if profile == "fast" and min_prof != "fast":
-                                    continue
-                                # Cap extreme noisy repeats in standard mode
-                                cap = 500 if profile == "standard" else 5000
-                                if rule_hit_caps.get(cid, 0) >= cap:
-                                    continue
-                                m = rx.search(line)
-                                if m:
-                                    rule_hit_caps[cid] = rule_hit_caps.get(cid, 0) + 1
-                                    val = m.group(1) if (m.lastindex and m.group(1)) else m.group(0)
-                                    findings.append(FindingItem(
-                                        catalog_id=cid, domain=dom, subdomain=sub,
-                                        unit_id=unit.unit_id, layer="java", title=title,
-                                        value=f"{val.strip()}  |  {line.strip()[:160]}",
-                                        file_path=str(fp), line_no=ln_no, class_name=primary_cls,
-                                    ))
+                            if CODE_PREFILTER_RE.search(line):
+                                for cid, dom, sub, title, rx, min_prof in CODE_RULES:
+                                    if min_prof == "deep" and profile != "deep":
+                                        continue
+                                    if profile == "fast" and min_prof != "fast":
+                                        continue
+                                    cap = 500 if profile == "standard" else 5000
+                                    if rule_hit_caps.get(cid, 0) >= cap:
+                                        continue
+                                    m = rx.search(line)
+                                    if m:
+                                        rule_hit_caps[cid] = rule_hit_caps.get(cid, 0) + 1
+                                        val = m.group(1) if (m.lastindex and m.group(1)) else m.group(0)
+                                        findings.append(FindingItem(
+                                            catalog_id=cid, domain=dom, subdomain=sub,
+                                            unit_id=unit.unit_id, layer="java", title=title,
+                                            value=f"{val.strip()}  |  {line.strip()[:160]}",
+                                            file_path=str(fp), line_no=ln_no, class_name=primary_cls,
+                                        ))
 
                 findings.append(FindingItem(
                     catalog_id="COD-002", domain="Code Intelligence", subdomain="Java/Kotlin",
@@ -188,7 +200,6 @@ class CodeInspector(BaseInspector):
                         value=str(kotlin_meta_hits),
                     ))
 
-            # PER-011: Permissions in code not declared in manifest
             declared = manifest_perms.get(unit.unit_id, set())
             for cp in sorted(code_perms_found - declared):
                 findings.append(FindingItem(
@@ -197,7 +208,6 @@ class CodeInspector(BaseInspector):
                     value=cp,
                 ))
 
-            # COD-GAP-001: Smali classes missing from JADX
             missing_from_jadx: List[str] = []
             if dec and dec.is_dir() and java_rel_classes:
                 for sdir in dec.iterdir():

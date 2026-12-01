@@ -1,0 +1,50 @@
+{
+  "lang": "de",
+  "dir": "ltr",
+  "name": "Deutsch",
+  "ui": {
+    "report_title": "DexSect Statischer Analysebericht",
+    "subtitle_target": "Ziel",
+    "subtitle_profile": "Profil",
+    "subtitle_generated": "Erstellt",
+    "btn_export_json": "JSON exportieren",
+    "btn_theme": "Design",
+    "btn_copy": "Kopieren",
+    "btn_copied": "Kopiert!",
+    "btn_load_more": "Mehr anzeigen",
+    "search_placeholder": "Wert, Katalog-ID, Klasse oder Pfad suchen...",
+    "all_units": "Alle Einheiten",
+    "all_layers": "Alle Ebenen",
+    "show_limit": "Zeigen",
+    "showing_note": "Zeige {shown} von {filtered} Einträgen in \"{section}\" (Alle Daten in 10_Analysis/findings.db)",
+    "capped_note": "Auf {cap} Zeilen begrenzt für flüssige Darstellung; vollständige Abfrage per CLI.",
+    "empty_rows": "Keine Treffer für die aktuellen Filter.",
+    "col_id": "Katalog-ID",
+    "col_unit": "Einheit",
+    "col_layer": "Ebene",
+    "col_title": "Element",
+    "col_value": "Extrahierter Wert",
+    "col_source": "Quelle / Zeile"
+  },
+  "kpis": {
+    "total_findings": "Gesamtfunde",
+    "units": "APK-Einheiten",
+    "domains": "Bereiche",
+    "catalog_ids": "Katalog-IDs",
+    "permissions": "Berechtigungen",
+    "components": "Komponenten",
+    "network": "Netzwerk & URLs",
+    "security": "Sicherheit"
+  },
+  "sections": {
+    "overview": "Übersicht & Identität",
+    "permissions": "Berechtigungen",
+    "components": "Android-Komponenten",
+    "intents": "Intents & Deep Links",
+    "network": "Netzwerk, URLs & Konfig",
+    "code": "Code & Abdeckung",
+    "security": "Sicherheitsindikatoren",
+    "native_fw": "Nativ & Frameworks",
+    "assets_db": "Assets & Datenbanken"
+  }
+}

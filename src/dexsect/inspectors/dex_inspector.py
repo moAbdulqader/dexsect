@@ -45,6 +45,14 @@ class DexInspector(BaseInspector):
             if src and src.is_file() and zipfile.is_zipfile(src):
                 with zipfile.ZipFile(src, "r") as zf:
                     for zi in sorted(zf.infolist(), key=lambda z: z.filename):
+                        if zi.filename == "META-INF/com/android/build/gradle/app-metadata.properties" or (zi.filename.startswith("META-INF/") and zi.filename.endswith(".version")) or zi.filename == "kotlin-tooling-metadata.json":
+                            raw_meta = zf.read(zi).decode("utf-8", errors="ignore").strip()
+                            if raw_meta:
+                                findings.append(FindingItem(
+                                    catalog_id="APP-020", domain="Application Identity", subdomain="Build Tooling",
+                                    unit_id=unit.unit_id, layer="apk_zip", title=f"BuildMeta: {Path(zi.filename).name}",
+                                    value=raw_meta[:400].replace("\n", " | "), file_path=zi.filename,
+                                ))
                         if not zi.filename.lower().endswith(".dex") or "/" in zi.filename:
                             continue
                         with zf.open(zi) as f:
@@ -84,6 +92,8 @@ class DexInspector(BaseInspector):
 
             smali_roots: List[str] = []
             smali_files = 0
+            java_missing = (unit.metrics.get('java_files', 0) == 0)
+            smali_hit_cap = 0
             if dec and dec.is_dir():
                 for d in sorted(dec.iterdir()):
                     if d.is_dir() and d.name.startswith("smali"):
@@ -93,7 +103,7 @@ class DexInspector(BaseInspector):
                                 if not fn.endswith(".smali"):
                                     continue
                                 smali_files += 1
-                                if profile == "deep":
+                                if (profile == "deep" or java_missing) and smali_hit_cap < 500:
                                     fp = Path(root) / fn
                                     try:
                                         txt = fp.read_text(encoding="utf-8", errors="ignore")
@@ -101,6 +111,7 @@ class DexInspector(BaseInspector):
                                             if "invoke-" in line:
                                                 m = SMALI_SENSITIVE_RE.search(line)
                                                 if m:
+                                                    smali_hit_cap += 1
                                                     findings.append(FindingItem(
                                                         catalog_id="DEX-004", domain="DEX & Smali", subdomain="Smali",
                                                         unit_id=unit.unit_id, layer="smali", title="Sensitive Smali Invoke",

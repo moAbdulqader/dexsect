@@ -1,13 +1,18 @@
+import io
 import json
 import re
+import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from .axml import decode_axml_bytes
+
 
 SUPPORTED_BUNDLE_EXTS = {".xapk", ".apks", ".apkm", ".zip"}
 LANG_SPLIT_RE = re.compile(r"(?:^|[._-])config\.([a-z]{2})(?:[_-][a-zA-Z0-9]+)?\.apk$", re.IGNORECASE)
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 
 
 @dataclass
@@ -34,6 +39,71 @@ def detect_archive_kind(input_path: Path) -> str:
     return "UNKNOWN"
 
 
+def _read_manifest_pkg_ver(manifest_bytes: bytes) -> Tuple[str, str]:
+    try:
+        xml_txt = decode_axml_bytes(manifest_bytes)
+        root = ET.fromstring(xml_txt)
+        pkg = root.attrib.get("package", "").strip()
+        ver = (root.attrib.get(f"{ANDROID_NS}versionName") or root.attrib.get("versionName") or "").strip()
+        return pkg, ver
+    except Exception:
+        return "", ""
+
+
+def peek_package_identity(input_path: Path) -> Tuple[str, str]:
+    """Quickly extract (package_name, version_name) from an APK or bundle before unpacking."""
+    if not input_path.is_file() or not is_zip_archive(input_path):
+        return input_path.stem, ""
+    try:
+        with zipfile.ZipFile(input_path, "r") as zf:
+            names = zf.namelist()
+            if "AndroidManifest.xml" in names:
+                pkg, ver = _read_manifest_pkg_ver(zf.read("AndroidManifest.xml"))
+                if pkg:
+                    return pkg, ver
+
+            if "manifest.json" in names:
+                try:
+                    meta = json.loads(zf.read("manifest.json").decode("utf-8", errors="replace"))
+                    pkg = str(meta.get("package_name") or "").strip()
+                    ver = str(meta.get("version_name") or "").strip()
+                    if pkg:
+                        return pkg, ver
+                except Exception:
+                    pass
+
+            apk_entries = [n for n in names if n.lower().endswith(".apk") and not n.endswith("/")]
+            base_name = next((n for n in apk_entries if Path(n).name.lower() == "base.apk"), None)
+            if not base_name and apk_entries:
+                base_name = max(apk_entries, key=lambda n: zf.getinfo(n).file_size)
+            if base_name:
+                with zipfile.ZipFile(io.BytesIO(zf.read(base_name)), "r") as bzf:
+                    if "AndroidManifest.xml" in bzf.namelist():
+                        pkg, ver = _read_manifest_pkg_ver(bzf.read("AndroidManifest.xml"))
+                        if pkg:
+                            return pkg, ver
+    except Exception:
+        pass
+    return input_path.stem, ""
+
+
+def _diagnose_bad_zip(path: Path) -> str:
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as f:
+            head = f.read(4)
+            f.seek(max(0, size - 65558))
+            tail = f.read(65558)
+        if head == b"PK\x03\x04" and b"PK\x05\x06" not in tail:
+            return (
+                f"Corrupted or truncated ZIP/APK archive (missing End-of-Central-Directory trailer; "
+                f"file size={size} bytes). Re-download the complete file: {path.name}"
+            )
+    except OSError:
+        pass
+    return f"Invalid or corrupted ZIP/APK archive: {path}"
+
+
 def extract_apk_units(
     input_path: Path,
     extract_dir: Path,
@@ -42,8 +112,14 @@ def extract_apk_units(
     if not is_zip_archive(input_path):
         raise ValueError(f"Not a valid ZIP/APK archive: {input_path}")
 
+    try:
+        zf_ctx = zipfile.ZipFile(input_path, "r")
+    except zipfile.BadZipFile:
+        raise ValueError(_diagnose_bad_zip(input_path))
+
     ext = input_path.suffix.lower()
     if ext == ".apk":
+        zf_ctx.close()
         return (
             "SINGLE_APK",
             [BundleUnit(apk_path=input_path, role="MAIN", display_name=input_path.stem)],
@@ -53,7 +129,7 @@ def extract_apk_units(
     extract_dir.mkdir(parents=True, exist_ok=True)
     metadata = None
 
-    with zipfile.ZipFile(input_path, "r") as zf:
+    with zf_ctx as zf:
         names = zf.namelist()
         if "manifest.json" in names:
             try:

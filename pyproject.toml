@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dexsect"
-version = "3.0.0"
+version = "3.1.0"
 description = "Modular Android APK/Bundle Unpacking & Reverse Engineering Toolkit"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -35,4 +35,4 @@ dexsect = "dexsect.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-dexsect = ["catalog/*.json"]
+dexsect = ["catalog/*.json", "locales/*.json"]

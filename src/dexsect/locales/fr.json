@@ -1,0 +1,50 @@
+{
+  "lang": "fr",
+  "dir": "ltr",
+  "name": "Français",
+  "ui": {
+    "report_title": "Rapport d'Analyse Statique DexSect",
+    "subtitle_target": "Cible",
+    "subtitle_profile": "Profil",
+    "subtitle_generated": "Généré",
+    "btn_export_json": "Exporter JSON",
+    "btn_theme": "Thème",
+    "btn_copy": "Copier",
+    "btn_copied": "Copié !",
+    "btn_load_more": "Afficher plus",
+    "search_placeholder": "Rechercher valeur, ID, classe ou chemin...",
+    "all_units": "Toutes les unités",
+    "all_layers": "Toutes les couches",
+    "show_limit": "Afficher",
+    "showing_note": "Affichage de {shown} sur {filtered} lignes dans \"{section}\" (Données complètes dans 10_Analysis/findings.db)",
+    "capped_note": "Section limitée à {cap} lignes pour la performance ; interrogez tout via CLI.",
+    "empty_rows": "Aucun résultat pour les filtres actuels.",
+    "col_id": "ID Catalogue",
+    "col_unit": "Unité",
+    "col_layer": "Couche",
+    "col_title": "Élément",
+    "col_value": "Valeur Extraite",
+    "col_source": "Source / Ligne"
+  },
+  "kpis": {
+    "total_findings": "Total Résultats",
+    "units": "Unités APK",
+    "domains": "Domaines",
+    "catalog_ids": "IDs Catalogue",
+    "permissions": "Permissions",
+    "components": "Composants",
+    "network": "Réseau & URLs",
+    "security": "Indicateurs Sécurité"
+  },
+  "sections": {
+    "overview": "Aperçu & Identité",
+    "permissions": "Permissions",
+    "components": "Composants Android",
+    "intents": "Intents & Deep Links",
+    "network": "Réseau, URLs & Config",
+    "code": "Code & Récupération",
+    "security": "Indicateurs de Sécurité",
+    "native_fw": "Natif & Frameworks",
+    "assets_db": "Assets & Bases de Données"
+  }
+}

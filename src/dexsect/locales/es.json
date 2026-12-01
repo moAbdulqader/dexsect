@@ -1,0 +1,50 @@
+{
+  "lang": "es",
+  "dir": "ltr",
+  "name": "Español",
+  "ui": {
+    "report_title": "Informe de Análisis Estático DexSect",
+    "subtitle_target": "Objetivo",
+    "subtitle_profile": "Perfil",
+    "subtitle_generated": "Generado",
+    "btn_export_json": "Exportar JSON",
+    "btn_theme": "Tema",
+    "btn_copy": "Copiar",
+    "btn_copied": "¡Copiado!",
+    "btn_load_more": "Mostrar más",
+    "search_placeholder": "Buscar valor, ID, clase o ruta de archivo...",
+    "all_units": "Todas las unidades",
+    "all_layers": "Todas las capas",
+    "show_limit": "Mostrar",
+    "showing_note": "Mostrando {shown} de {filtered} filas en \"{section}\" (Datos completos en 10_Analysis/findings.db)",
+    "capped_note": "Sección limitada a {cap} filas para fluidez; consulta los datos completos vía CLI.",
+    "empty_rows": "No hay resultados para los filtros actuales.",
+    "col_id": "ID Catálogo",
+    "col_unit": "Unidad",
+    "col_layer": "Capa",
+    "col_title": "Elemento",
+    "col_value": "Valor Extraído",
+    "col_source": "Origen / Línea"
+  },
+  "kpis": {
+    "total_findings": "Hallazgos Totales",
+    "units": "Unidades APK",
+    "domains": "Dominios",
+    "catalog_ids": "IDs Catálogo",
+    "permissions": "Permisos",
+    "components": "Componentes",
+    "network": "Red y URLs",
+    "security": "Indicadores Seguridad"
+  },
+  "sections": {
+    "overview": "Resumen e Identidad",
+    "permissions": "Permisos",
+    "components": "Componentes Android",
+    "intents": "Intents y Deep Links",
+    "network": "Red, URLs y Config",
+    "code": "Código y Recuperación",
+    "security": "Indicadores de Seguridad",
+    "native_fw": "Nativo y Frameworks",
+    "assets_db": "Assets y Bases de Datos"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "lang": "ar",
+  "dir": "rtl",
+  "name": "العربية",
+  "ui": {
+    "report_title": "تقرير التحليل الساكن الشامل — DexSect",
+    "subtitle_target": "الهدف",
+    "subtitle_profile": "مستوى الفحص",
+    "subtitle_generated": "تاريخ التوليد",
+    "btn_export_json": "تصدير JSON",
+    "btn_theme": "المظهر",
+    "btn_copy": "نسخ",
+    "btn_copied": "تم النسخ!",
+    "btn_load_more": "عرض المزيد",
+    "search_placeholder": "ابحث عن قيمة، رقم ID، كلاس، أو مسار ملف...",
+    "all_units": "كل الحزم",
+    "all_layers": "كل الطبقات",
+    "show_limit": "عرض",
+    "showing_note": "عرض {shown} من أصل {filtered} نتيجة في قسم \"{section}\" (كامل البيانات محفوظة في 10_Analysis/findings.db)",
+    "capped_note": "تم الاقتصار على {cap} صف في هذا القسم لسرعة المتصفح؛ يمكنك سحب كامل النتائج عبر الطرفية.",
+    "empty_rows": "لا توجد نتائج مطابقة للفلاتر الحالية.",
+    "col_id": "المعرّف",
+    "col_unit": "الوحدة",
+    "col_layer": "الطبقة",
+    "col_title": "العنصر",
+    "col_value": "القيمة المستخرجة",
+    "col_source": "المصدر / السطر"
+  },
+  "kpis": {
+    "total_findings": "إجمالي المكتشفات",
+    "units": "حزم الـ APK",
+    "domains": "المجالات المكتشفة",
+    "catalog_ids": "بنود الكتالوج",
+    "permissions": "الصلاحيات",
+    "components": "المكونات",
+    "network": "الشبكة والروابط",
+    "security": "المؤشرات الأمنية"
+  },
+  "sections": {
+    "overview": "نظرة عامة والهوية",
+    "permissions": "الصلاحيات",
+    "components": "مكونات أندرويد",
+    "intents": "الروابط العميقة والـ Intents",
+    "network": "الشبكة والروابط والإعدادات",
+    "code": "الكود وفجوة التفكيك",
+    "security": "المؤشرات الأمنية",
+    "native_fw": "المكتبات الأصلية والأطر",
+    "assets_db": "الأصول وقواعد البيانات"
+  }
+}

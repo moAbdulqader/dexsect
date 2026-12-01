@@ -1,0 +1,50 @@
+{
+  "lang": "tr",
+  "dir": "ltr",
+  "name": "Türkçe",
+  "ui": {
+    "report_title": "DexSect Statik Analiz Raporu",
+    "subtitle_target": "Hedef",
+    "subtitle_profile": "Profil",
+    "subtitle_generated": "Oluşturulma",
+    "btn_export_json": "JSON Dışa Aktar",
+    "btn_theme": "Tema",
+    "btn_copy": "Kopyala",
+    "btn_copied": "Kopyalandı!",
+    "btn_load_more": "Daha Fazla Göster",
+    "search_placeholder": "Değer, Katalog ID, sınıf veya dosya yolu ara...",
+    "all_units": "Tüm Birimler",
+    "all_layers": "Tüm Katmanlar",
+    "show_limit": "Göster",
+    "showing_note": "\"{section}\" içinde {filtered} sonuçtan {shown} tanesi gösteriliyor (Tüm veri: 10_Analysis/findings.db)",
+    "capped_note": "Tarayıcı performansı için {cap} satırla sınırlandı; tam veri için CLI kullanın.",
+    "empty_rows": "Mevcut filtrelerle eşleşen bulgu yok.",
+    "col_id": "Katalog ID",
+    "col_unit": "Birim",
+    "col_layer": "Katman",
+    "col_title": "Öğe",
+    "col_value": "Çıkarılan Değer",
+    "col_source": "Kaynak / Satır"
+  },
+  "kpis": {
+    "total_findings": "Toplam Bulgu",
+    "units": "APK Birimleri",
+    "domains": "Alanlar",
+    "catalog_ids": "Katalog ID",
+    "permissions": "İzinler",
+    "components": "Bileşenler",
+    "network": "Ağ ve URL'ler",
+    "security": "Güvenlik"
+  },
+  "sections": {
+    "overview": "Genel Bakış ve Kimlik",
+    "permissions": "İzinler",
+    "components": "Android Bileşenleri",
+    "intents": "Intent ve Deep Linkler",
+    "network": "Ağ, URL ve Yapılandırma",
+    "code": "Kod ve Kurtarma",
+    "security": "Güvenlik Göstergeleri",
+    "native_fw": "Native ve Çatılar",
+    "assets_db": "Varlıklar ve Veritabanları"
+  }
+}
