@@ -15,6 +15,41 @@ DART_PKG_RE = re.compile(r"package:[a-zA-Z0-9_./\-]+\.dart")
 UNITY_NS_RE = re.compile(r"^[A-Z][a-zA-Z0-9_]*(?:\.[A-Z][a-zA-Z0-9_]*){1,5}$")
 
 
+
+DART_SDK_VER_RE = re.compile(r"(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?\s+\((?:stable|beta|dev)\))")
+
+
+def _extract_sourcemaps(search_dirs: List[Path], out_dir: Path) -> int:
+    recovered = 0
+    sm_root = out_dir / "sourcemaps_src"
+    for sdir in search_dirs:
+        if not sdir.is_dir():
+            continue
+        for map_file in sorted(sdir.rglob("*.map")):
+            if not map_file.is_file():
+                continue
+            try:
+                data = json.loads(map_file.read_text(encoding="utf-8", errors="replace"))
+            except Exception:
+                continue
+            sources = data.get("sources")
+            contents = data.get("sourcesContent")
+            if not isinstance(sources, list) or not isinstance(contents, list):
+                continue
+            for idx, src_name in enumerate(sources):
+                if idx >= len(contents) or not isinstance(contents[idx], str):
+                    continue
+                clean = str(src_name).replace("webpack:///", "").replace("file:///", "").lstrip("/\\")
+                parts = [pt for pt in Path(clean).parts if pt not in ("..", ".", "")]
+                if not parts:
+                    parts = [f"source_{idx}.js"]
+                dest = sm_root.joinpath(*parts)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(contents[idx], encoding="utf-8")
+                recovered += 1
+    return recovered
+
+
 class FrameworksPhase(BasePhase):
     name = "frameworks"
     description = "Unpack and format Flutter, React Native (JS/Hermes), Unity, WebHybrid, and Xamarin artifacts"
@@ -38,6 +73,10 @@ class FrameworksPhase(BasePhase):
             pkg_file.write_text("\n".join(dart_pkgs) + "\n", encoding="utf-8")
             str_file.write_text("\n".join(strings) + "\n", encoding="utf-8")
             outputs.extend([str(pkg_file), str(str_file)])
+            dart_vers = sorted({m.group(1) for s in strings for m in DART_SDK_VER_RE.finditer(s)})
+            meta_f = out_dir / "flutter_metadata.json"
+            meta_f.write_text(json.dumps({"dart_sdk_versions": dart_vers, "dart_packages_count": len(dart_pkgs)}, indent=2), encoding="utf-8")
+            outputs.append(str(meta_f))
 
             blutter = ctx.cfg.tools.get("blutter")
             arm64_dir = next((p.parent for p in libapps if p.parent.name == "arm64-v8a"), None)
@@ -124,7 +163,11 @@ class FrameworksPhase(BasePhase):
                     if hasm.is_file():
                         outputs.append(str(hasm))
 
-        return {"framework": "ReactNative", "tool": ", ".join(tools_used) or "built-in", "outputs": outputs}
+        bundle_dirs = list({Path(b["path"]).parent for b in fw.get("bundles", []) if b.get("path") and Path(b["path"]).is_file()})
+        sm_cnt = _extract_sourcemaps(bundle_dirs, out_dir)
+        if sm_cnt > 0:
+            outputs.append(str(out_dir / "sourcemaps_src"))
+        return {"framework": "ReactNative", "tool": ", ".join(tools_used) or "built-in", "outputs": outputs, "sourcemaps_recovered": sm_cnt}
 
     def _unpack_unity_il2cpp(
         self, ctx: PipelineContext, runner: CommandRunner, uid: str, fw: Dict[str, Any], out_dir: Path
@@ -209,7 +252,11 @@ class FrameworksPhase(BasePhase):
                         dest.write_text(pure_js_beautify(fpath.read_text(encoding="utf-8", errors="replace")), encoding="utf-8")
                     formatted_cnt += 1
 
-        return {"framework": "WebHybrid", "tool": "js-beautify/built-in", "outputs": [str(fmt_dir)], "js_formatted": formatted_cnt}
+        sm_cnt = _extract_sourcemaps([Path(w) for w in fw.get("web_dirs", [])], out_dir)
+        outs = [str(fmt_dir)]
+        if sm_cnt > 0:
+            outs.append(str(out_dir / "sourcemaps_src"))
+        return {"framework": "WebHybrid", "tool": "js-beautify/built-in", "outputs": outs, "js_formatted": formatted_cnt, "sourcemaps_recovered": sm_cnt}
 
     def _build_standalone_plan(self, unit: ArtifactUnit) -> None:
         src = Path(unit.source_path)

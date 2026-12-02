@@ -2,7 +2,7 @@ import re
 import time
 import xml.etree.ElementTree as ET
 import zipfile
-from collections import defaultdict
+from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -10,6 +10,7 @@ from ..core.context import ArtifactUnit, PipelineContext
 from ..parsers.axml import decode_axml_bytes
 from ..storage.findings_db import FindingItem, FindingsDB
 from .base import BaseInspector, InspectorResult
+from .text_scanner import classify_code_scope
 
 
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
@@ -34,11 +35,11 @@ def _parse_apktool_yml(yml_path: Optional[Path]) -> Dict[str, str]:
     return info
 
 
-def _build_line_index(xml_text: str) -> Dict[str, int]:
-    idx: Dict[str, int] = {}
+def _build_line_index(xml_text: str) -> Dict[str, deque]:
+    idx: Dict[str, deque] = defaultdict(deque)
     for ln_no, line in enumerate(xml_text.splitlines(), start=1):
-        for m in re.finditer(r'android:name="([^"]+)"', line):
-            idx.setdefault(m.group(1), ln_no)
+        for m in re.finditer(r'(?:android:name|package)="([^"]+)"', line):
+            idx[m.group(1)].append(ln_no)
     return idx
 
 
@@ -142,14 +143,29 @@ class ManifestInspector(BaseInspector):
             yml_info = _parse_apktool_yml(Path(unit.apktool_yml) if unit.apktool_yml else None)
             ln_idx = _build_line_index(xml_text)
 
-            def add(cid: str, dom: str, sub: str, title: str, val: Optional[str], extra: Optional[Dict] = None) -> None:
+            def add(
+                cid: str,
+                dom: str,
+                sub: str,
+                title: str,
+                val: Optional[str],
+                extra: Optional[Dict] = None,
+                scope: str = "app",
+            ) -> None:
                 if val is None or val == "":
                     return
                 findings.append(FindingItem(
-                    catalog_id=cid, domain=dom, subdomain=sub,
-                    unit_id=unit.unit_id, layer="manifest", title=title,
-                    value=str(val), file_path=m_path,
-                    line_no=ln_idx.get(str(val), 0), extra=extra or {},
+                    catalog_id=cid,
+                    domain=dom,
+                    subdomain=sub,
+                    unit_id=unit.unit_id,
+                    layer="manifest",
+                    title=title,
+                    value=str(val),
+                    file_path=m_path,
+                    line_no=(ln_idx[str(val)][0] if ln_idx.get(str(val)) else 0),
+                    scope=scope,
+                    extra=extra or {},
                 ))
 
             # 01. APP-*
@@ -171,7 +187,6 @@ class ManifestInspector(BaseInspector):
             add("APP-011", "Application Identity", "Application", "Shared User Label", _attr(root, "sharedUserLabel"))
             add("APP-012", "Application Identity", "Manifest", "Install Location", _attr(root, "installLocation"))
 
-            # MultiDex check from ZIP
             dex_names: List[str] = []
             src_p = Path(unit.source_path) if unit.source_path else None
             if src_p and src_p.is_file() and zipfile.is_zipfile(src_p):
@@ -205,12 +220,12 @@ class ManifestInspector(BaseInspector):
 
                 for md in _parse_metadata(app_el):
                     if md["name"]:
-                        add("APP-020", "Application Identity", "Application", f"MetaData: {md['name']}", md["value"] or md["resource"] or "", md)
+                        md_scope = "third_party" if md["name"].startswith(("com.google.", "com.facebook.", "com.applovin.", "com.bytedance.")) else "app"
+                        add("APP-020", "Application Identity", "Application", f"MetaData: {md['name']}", md["value"] or md["resource"] or "", md, scope=md_scope)
 
                 add("SEC-001", "Security Indicators", "Manifest", "Manifest Security Flags",
                     f"debuggable={dbg}, allowBackup={bkp}, cleartext={clr}, testOnly={_attr(app_el, 'testOnly', 'false')}", app_flags)
 
-                # SEC-002: Network Security Config XML
                 if nsc and nsc.startswith("@xml/") and dec_dir:
                     nsc_file = dec_dir / "res" / "xml" / f"{nsc.split('/', 1)[1]}.xml"
                     if nsc_file.is_file():
@@ -261,107 +276,131 @@ class ManifestInspector(BaseInspector):
                 if gname:
                     add("PER-005", "Permissions", "Manifest", pg.tag, gname)
 
+            for q_el in root.findall("queries"):
+                for q_pkg in q_el.findall("package"):
+                    qn = _attr(q_pkg, "name")
+                    if qn:
+                        add("APP-020", "Application Identity", "Queries", "Manifest Query Package", qn)
+                for q_int in q_el.findall("intent"):
+                    qacts = [_attr(a, "name", "") for a in q_int.findall("action")]
+                    if qacts:
+                        add("INT-001", "Intents & Deep Links", "Manifest", "Queries Intent", ", ".join(qacts))
+
+            for uf in root.findall("uses-feature"):
+                ufn = _attr(uf, "name") or _attr(uf, "glEsVersion")
+                if ufn:
+                    add("APP-020", "Application Identity", "Features", "Uses-Feature", f"{ufn} (req={_attr(uf, 'required', 'true')})")
+
             # 04. Components (ACT, SRV, REC, PRO) + INT-*
             comp_counts = {"activities": 0, "services": 0, "receivers": 0, "providers": 0, "unprotected_exported": 0}
             if app_el is not None:
-                # Activities & Aliases
                 for act_tag in ("activity", "activity-alias"):
                     for el in app_el.findall(act_tag):
                         comp_counts["activities"] += 1
                         name = _attr(el, "name", "") or ""
+                        c_scope = classify_code_scope(name, pkg)
                         filters = _parse_intent_filters(el)
                         exp_raw = _attr(el, "exported")
                         is_exp = (exp_raw.lower() == "true") if exp_raw is not None else bool(filters)
                         enabled = _attr(el, "enabled", "true")
                         perm = _attr(el, "permission")
-                        add("ACT-001", "Components", "Activities", "Activity", name, {"tag": act_tag, "exported": is_exp, "enabled": enabled})
+                        add("ACT-001", "Components", "Activities", "Activity", name, {"tag": act_tag, "exported": is_exp, "enabled": enabled}, scope=c_scope)
                         if act_tag == "activity-alias":
-                            add("ACT-002", "Components", "Activities", "Activity Alias Target", f"{name} -> {_attr(el, 'targetActivity')}")
+                            add("ACT-002", "Components", "Activities", "Activity Alias Target", f"{name} -> {_attr(el, 'targetActivity')}", scope=c_scope)
                         if is_exp:
-                            add("ACT-004", "Components", "Activities", "Exported Activity", name, {"permission": perm, "explicit": exp_raw is not None})
+                            add("ACT-004", "Components", "Activities", "Exported Activity", name, {"permission": perm, "explicit": exp_raw is not None}, scope=c_scope)
                             if not perm:
                                 comp_counts["unprotected_exported"] += 1
-                                add("ACT-005", "Components", "Activities", "Unprotected Exported Activity", name)
-                                add("SEC-008", "Security Indicators", "Components", "Unprotected Exported", f"Activity: {name}")
-                        add("ACT-006", "Components", "Activities", f"Enabled={enabled}", name)
+                                add("ACT-005", "Components", "Activities", "Unprotected Exported Activity", name, scope=c_scope)
+                                add("SEC-008", "Security Indicators", "Components", "Unprotected Exported", f"Activity: {name}", scope=c_scope)
+                        add("ACT-006", "Components", "Activities", f"Enabled={enabled}", name, scope=c_scope)
                         if perm:
-                            add("ACT-010", "Components", "Activities", f"Permission on {name}", perm)
-                            add("PER-008", "Permissions", "Manifest", f"Activity Guard ({name})", perm)
+                            add("ACT-010", "Components", "Activities", f"Permission on {name}", perm, scope=c_scope)
+                            add("PER-008", "Permissions", "Manifest", f"Activity Guard ({name})", perm, scope=c_scope)
                         lm = _attr(el, "launchMode")
                         ta = _attr(el, "taskAffinity")
                         if lm or ta:
-                            add("ACT-008", "Components", "Activities", f"Launch/Task ({name})", f"launchMode={lm}, taskAffinity={ta}")
+                            add("ACT-008", "Components", "Activities", f"Launch/Task ({name})", f"launchMode={lm}, taskAffinity={ta}", scope=c_scope)
                         if profile in ("standard", "deep"):
-                            add("ACT-009", "Components", "Activities", f"UI Attrs ({name})", f"theme={_attr(el, 'theme')}, orientation={_attr(el, 'screenOrientation')}, configChanges={_attr(el, 'configChanges')}")
+                            add("ACT-009", "Components", "Activities", f"UI Attrs ({name})", f"theme={_attr(el, 'theme')}, orientation={_attr(el, 'screenOrientation')}, configChanges={_attr(el, 'configChanges')}", scope=c_scope)
 
                         for flt in filters:
-                            add("ACT-007", "Components", "Activities", f"IntentFilter ({name})", f"actions={flt['actions']}, cats={flt['categories']}", flt)
+                            add("ACT-007", "Components", "Activities", f"IntentFilter ({name})", f"actions={flt['actions']}, cats={flt['categories']}", flt, scope=c_scope)
                             if "android.intent.action.MAIN" in flt["actions"] and "android.intent.category.LAUNCHER" in flt["categories"]:
-                                add("ACT-003", "Components", "Activities", "Launcher Activity", name)
-                            self._emit_intent_findings(unit.unit_id, name, flt, m_path, ln_idx.get(name, 0), findings)
+                                add("ACT-003", "Components", "Activities", "Launcher Activity", name, scope=c_scope)
+                            self._emit_intent_findings(
+                                unit.unit_id, name, flt, m_path,
+                                (ln_idx[name][0] if ln_idx.get(name) else 0), findings, c_scope,
+                            )
 
-                # Services
                 for el in app_el.findall("service"):
                     comp_counts["services"] += 1
                     name = _attr(el, "name", "") or ""
+                    c_scope = classify_code_scope(name, pkg)
                     filters = _parse_intent_filters(el)
                     exp_raw = _attr(el, "exported")
                     is_exp = (exp_raw.lower() == "true") if exp_raw is not None else bool(filters)
                     enabled = _attr(el, "enabled", "true")
                     perm = _attr(el, "permission")
-                    add("SRV-001", "Components", "Services", "Service", name, {"exported": is_exp, "enabled": enabled})
+                    add("SRV-001", "Components", "Services", "Service", name, {"exported": is_exp, "enabled": enabled}, scope=c_scope)
                     if is_exp:
-                        add("SRV-002", "Components", "Services", "Exported Service", f"{name} (perm={perm})")
+                        add("SRV-002", "Components", "Services", "Exported Service", f"{name} (perm={perm})", scope=c_scope)
                         if not perm:
                             comp_counts["unprotected_exported"] += 1
-                            add("SEC-008", "Security Indicators", "Components", "Unprotected Exported", f"Service: {name}")
-                    add("SRV-003", "Components", "Services", f"Enabled={enabled}", name)
+                            add("SEC-008", "Security Indicators", "Components", "Unprotected Exported", f"Service: {name}", scope=c_scope)
+                    add("SRV-003", "Components", "Services", f"Enabled={enabled}", name, scope=c_scope)
                     if perm:
-                        add("SRV-005", "Components", "Services", f"Service Permission ({name})", perm)
-                        add("PER-008", "Permissions", "Manifest", f"Service Guard ({name})", perm)
+                        add("SRV-005", "Components", "Services", f"Service Permission ({name})", perm, scope=c_scope)
+                        add("PER-008", "Permissions", "Manifest", f"Service Guard ({name})", perm, scope=c_scope)
                     fst = _attr(el, "foregroundServiceType")
                     if fst:
-                        add("SRV-006", "Components", "Services", f"ForegroundType ({name})", fst)
+                        add("SRV-006", "Components", "Services", f"ForegroundType ({name})", fst, scope=c_scope)
                     iso = _attr(el, "isolatedProcess")
                     proc = _attr(el, "process")
                     if iso or proc:
-                        add("SRV-007", "Components", "Services", f"Process/Isolated ({name})", f"isolated={iso}, process={proc}")
+                        add("SRV-007", "Components", "Services", f"Process/Isolated ({name})", f"isolated={iso}, process={proc}", scope=c_scope)
                     for flt in filters:
-                        add("SRV-004", "Components", "Services", f"IntentFilter ({name})", f"actions={flt['actions']}", flt)
-                        self._emit_intent_findings(unit.unit_id, name, flt, m_path, ln_idx.get(name, 0), findings)
+                        add("SRV-004", "Components", "Services", f"IntentFilter ({name})", f"actions={flt['actions']}", flt, scope=c_scope)
+                        self._emit_intent_findings(
+                            unit.unit_id, name, flt, m_path,
+                            (ln_idx[name][0] if ln_idx.get(name) else 0), findings, c_scope,
+                        )
                     for md in _parse_metadata(el):
                         if md["name"]:
-                            add("SRV-008", "Components", "Services", f"Service MetaData ({name})", f"{md['name']}={md['value'] or md['resource']}")
+                            add("SRV-008", "Components", "Services", f"Service MetaData ({name})", f"{md['name']}={md['value'] or md['resource']}", scope=c_scope)
 
-                # Receivers
                 for el in app_el.findall("receiver"):
                     comp_counts["receivers"] += 1
                     name = _attr(el, "name", "") or ""
+                    c_scope = classify_code_scope(name, pkg)
                     filters = _parse_intent_filters(el)
                     exp_raw = _attr(el, "exported")
                     is_exp = (exp_raw.lower() == "true") if exp_raw is not None else bool(filters)
                     enabled = _attr(el, "enabled", "true")
                     perm = _attr(el, "permission")
-                    add("REC-001", "Components", "Receivers", "Receiver", name, {"exported": is_exp, "enabled": enabled})
+                    add("REC-001", "Components", "Receivers", "Receiver", name, {"exported": is_exp, "enabled": enabled}, scope=c_scope)
                     if is_exp:
-                        add("REC-002", "Components", "Receivers", "Exported Receiver", f"{name} (perm={perm})")
+                        add("REC-002", "Components", "Receivers", "Exported Receiver", f"{name} (perm={perm})", scope=c_scope)
                         if not perm:
                             comp_counts["unprotected_exported"] += 1
-                            add("SEC-008", "Security Indicators", "Components", "Unprotected Exported", f"Receiver: {name}")
-                    add("REC-003", "Components", "Receivers", f"Enabled={enabled}", name)
+                            add("SEC-008", "Security Indicators", "Components", "Unprotected Exported", f"Receiver: {name}", scope=c_scope)
+                    add("REC-003", "Components", "Receivers", f"Enabled={enabled}", name, scope=c_scope)
                     if perm:
-                        add("PER-008", "Permissions", "Manifest", f"Receiver Guard ({name})", perm)
+                        add("PER-008", "Permissions", "Manifest", f"Receiver Guard ({name})", perm, scope=c_scope)
                     for flt in filters:
-                        add("REC-004", "Components", "Receivers", f"IntentFilter ({name})", f"actions={flt['actions']}", flt)
-                        self._emit_intent_findings(unit.unit_id, name, flt, m_path, ln_idx.get(name, 0), findings)
+                        add("REC-004", "Components", "Receivers", f"IntentFilter ({name})", f"actions={flt['actions']}", flt, scope=c_scope)
+                        self._emit_intent_findings(
+                            unit.unit_id, name, flt, m_path,
+                            (ln_idx[name][0] if ln_idx.get(name) else 0), findings, c_scope,
+                        )
                     for md in _parse_metadata(el):
                         if md["name"]:
-                            add("REC-005", "Components", "Receivers", f"Receiver MetaData ({name})", f"{md['name']}={md['value'] or md['resource']}")
+                            add("REC-005", "Components", "Receivers", f"Receiver MetaData ({name})", f"{md['name']}={md['value'] or md['resource']}", scope=c_scope)
 
-                # Providers + FileProvider XML resolution
                 for el in app_el.findall("provider"):
                     comp_counts["providers"] += 1
                     name = _attr(el, "name", "") or ""
+                    c_scope = classify_code_scope(name, pkg)
                     auth = _attr(el, "authorities", "")
                     exp_raw = _attr(el, "exported")
                     is_exp = (exp_raw.lower() == "true") if exp_raw is not None else False
@@ -371,25 +410,25 @@ class ManifestInspector(BaseInspector):
                     wperm = _attr(el, "writePermission")
                     grant = _attr(el, "grantUriPermissions")
 
-                    add("PRO-001", "Components", "Providers", "Provider", name)
-                    add("PRO-002", "Components", "Providers", f"Authorities ({name})", auth)
+                    add("PRO-001", "Components", "Providers", "Provider", name, scope=c_scope)
+                    add("PRO-002", "Components", "Providers", f"Authorities ({name})", auth, scope=c_scope)
                     if is_exp:
-                        add("PRO-003", "Components", "Providers", "Exported Provider", f"{name} | authorities={auth} | perm={perm or rperm or wperm}")
+                        add("PRO-003", "Components", "Providers", "Exported Provider", f"{name} | authorities={auth} | perm={perm or rperm or wperm}", scope=c_scope)
                         if not (perm or rperm or wperm):
                             comp_counts["unprotected_exported"] += 1
-                            add("SEC-008", "Security Indicators", "Components", "Unprotected Exported", f"Provider: {name} ({auth})")
-                    add("PRO-004", "Components", "Providers", f"Enabled/Init ({name})", f"enabled={enabled}, initOrder={_attr(el, 'initOrder')}")
+                            add("SEC-008", "Security Indicators", "Components", "Unprotected Exported", f"Provider: {name} ({auth})", scope=c_scope)
+                    add("PRO-004", "Components", "Providers", f"Enabled/Init ({name})", f"enabled={enabled}, initOrder={_attr(el, 'initOrder')}", scope=c_scope)
                     if perm or rperm or wperm or grant:
                         mat = f"perm={perm}, read={rperm}, write={wperm}, grantUri={grant}"
-                        add("PRO-005", "Components", "Providers", f"Provider Permissions ({name})", mat)
-                        add("PER-009", "Permissions", "Manifest", f"Provider Perms ({name})", mat)
+                        add("PRO-005", "Components", "Providers", f"Provider Permissions ({name})", mat, scope=c_scope)
+                        add("PER-009", "Permissions", "Manifest", f"Provider Perms ({name})", mat, scope=c_scope)
                     for pp in el.findall("path-permission") + el.findall("grant-uri-permission"):
-                        add("PRO-006", "Components", "Providers", f"{pp.tag} ({name})", str(dict(pp.attrib)))
+                        add("PRO-006", "Components", "Providers", f"{pp.tag} ({name})", str(dict(pp.attrib)), scope=c_scope)
 
                     for md in _parse_metadata(el):
                         if not md["name"]:
                             continue
-                        add("PRO-007", "Components", "Providers", f"MetaData ({name})", f"{md['name']}={md['value'] or md['resource']}")
+                        add("PRO-007", "Components", "Providers", f"MetaData ({name})", f"{md['name']}={md['value'] or md['resource']}", scope=c_scope)
                         if md["name"] == "android.support.FILE_PROVIDER_PATHS" and md["resource"] and md["resource"].startswith("@xml/") and dec_dir:
                             fp_xml = dec_dir / "res" / "xml" / f"{md['resource'].split('/', 1)[1]}.xml"
                             if fp_xml.is_file():
@@ -400,7 +439,7 @@ class ManifestInspector(BaseInspector):
                                         findings.append(FindingItem(
                                             catalog_id="PRO-007", domain="Components", subdomain="Providers",
                                             unit_id=unit.unit_id, layer="resources", title=f"FileProvider Path ({name})",
-                                            value=path_desc, file_path=str(fp_xml),
+                                            value=path_desc, file_path=str(fp_xml), scope=c_scope,
                                         ))
                                 except Exception:
                                     pass
@@ -416,7 +455,6 @@ class ManifestInspector(BaseInspector):
                 "flags": app_flags,
             }
 
-        # PER-002: Duplicate permissions across units
         for pname, uids in sorted(perm_across_units.items()):
             if len(uids) > 1:
                 findings.append(FindingItem(
@@ -435,13 +473,13 @@ class ManifestInspector(BaseInspector):
         )
 
     def _emit_intent_findings(
-        self, uid: str, comp_name: str, flt: Dict[str, Any], m_path: str, line_no: int, out: List[FindingItem]
+        self, uid: str, comp_name: str, flt: Dict[str, Any], m_path: str, line_no: int, out: List[FindingItem], scope: str
     ) -> None:
         for act in flt["actions"]:
             out.append(FindingItem(
                 catalog_id="INT-001", domain="Intents & Deep Links", subdomain="Manifest",
                 unit_id=uid, layer="manifest", title=f"Action ({comp_name})",
-                value=act, file_path=m_path, line_no=line_no,
+                value=act, file_path=m_path, line_no=line_no, scope=scope,
             ))
         for d in flt["data"]:
             scheme = d.get("scheme", "")
@@ -449,17 +487,17 @@ class ManifestInspector(BaseInspector):
                 out.append(FindingItem(
                     catalog_id="INT-002", domain="Intents & Deep Links", subdomain="Deep Links",
                     unit_id=uid, layer="manifest", title=f"Custom Scheme ({comp_name})",
-                    value=scheme, file_path=m_path, line_no=line_no, extra=d,
+                    value=scheme, file_path=m_path, line_no=line_no, scope=scope, extra=d,
                 ))
             out.append(FindingItem(
                 catalog_id="INT-003", domain="Intents & Deep Links", subdomain="Deep Links",
                 unit_id=uid, layer="manifest", title=f"Deep Link ({comp_name})",
                 value=f"{scheme}://{d.get('host', '*')}{d.get('path') or d.get('pathPrefix') or d.get('pathPattern') or ''}",
-                file_path=m_path, line_no=line_no, extra=d,
+                file_path=m_path, line_no=line_no, scope=scope, extra=d,
             ))
             if flt.get("autoVerify") == "true" and scheme.lower() in ("http", "https") and d.get("host"):
                 out.append(FindingItem(
                     catalog_id="INT-004", domain="Intents & Deep Links", subdomain="App Links",
                     unit_id=uid, layer="manifest", title=f"App Link ({comp_name})",
-                    value=d["host"], file_path=m_path, line_no=line_no, extra=d,
+                    value=d["host"], file_path=m_path, line_no=line_no, scope=scope, extra=d,
                 ))

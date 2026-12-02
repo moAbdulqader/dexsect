@@ -6,6 +6,8 @@ from typing import List, Optional, Set, Tuple
 
 
 ASCII_STR_RE = re.compile(rb"[\x20-\x7e]{5,}")
+UTF8_WIDE_RE = re.compile(rb"(?:[\x20-\x7e]|[\xc2-\xf4][\x80-\xbf]{1,3}){5,}")
+UTF16LE_STR_RE = re.compile(rb"(?:[\x20-\x7e]\x00){6,}")
 
 
 def safe_slug(name: str, max_len: int = 56, fallback: str = "item") -> str:
@@ -65,10 +67,18 @@ def count_tree(root: Path) -> Tuple[int, int]:
 
 
 def extract_strings_chunked(file_path: Path, max_strings: int = 60000) -> List[str]:
+    """Extract ASCII, multi-byte UTF-8, and UTF-16LE wide strings in bounded 4MB chunks."""
     results: List[str] = []
     seen: Set[str] = set()
     chunk_size = 4 * 1024 * 1024
     tail = b""
+
+    def _add(val: str) -> None:
+        v = val.strip()
+        if len(v) >= 5 and v not in seen and len(results) < max_strings:
+            seen.add(v)
+            results.append(v)
+
     try:
         with file_path.open("rb") as f:
             while len(results) < max_strings:
@@ -76,25 +86,31 @@ def extract_strings_chunked(file_path: Path, max_strings: int = 60000) -> List[s
                 if not chunk:
                     break
                 buf = tail + chunk
-                matches = ASCII_STR_RE.findall(buf)
-                if chunk and 0x20 <= chunk[-1] <= 0x7E and matches:
+                matches = UTF8_WIDE_RE.findall(buf)
+                if chunk and (0x20 <= chunk[-1] <= 0x7E or chunk[-1] >= 0x80) and matches:
                     tail = matches.pop()
                     if len(tail) > 512:
                         matches.append(tail)
                         tail = b""
                 else:
                     tail = b""
+
                 for m in matches:
-                    s = m.decode("ascii", errors="ignore").strip()
-                    if len(s) >= 5 and s not in seen:
-                        seen.add(s)
-                        results.append(s)
+                    try:
+                        _add(m.decode("utf-8", errors="ignore"))
+                    except Exception:
+                        pass
+                    if len(results) >= max_strings:
+                        break
+
+                if len(results) < max_strings:
+                    for wm in UTF16LE_STR_RE.findall(buf):
+                        _add(wm.decode("utf-16-le", errors="ignore"))
                         if len(results) >= max_strings:
                             break
+
             if tail and len(results) < max_strings:
-                s = tail.decode("ascii", errors="ignore").strip()
-                if len(s) >= 5 and s not in seen:
-                    results.append(s)
+                _add(tail.decode("utf-8", errors="ignore"))
     except OSError:
         pass
     return results

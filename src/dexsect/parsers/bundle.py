@@ -11,8 +11,10 @@ from .axml import decode_axml_bytes
 
 
 SUPPORTED_BUNDLE_EXTS = {".xapk", ".apks", ".apkm", ".zip"}
-LANG_SPLIT_RE = re.compile(r"(?:^|[._-])config\.([a-z]{2})(?:[_-][a-zA-Z0-9]+)?\.apk$", re.IGNORECASE)
+LANG_SPLIT_RE = re.compile(r"(?:^|[._-])config\.([a-z]{2,3})(?:[_-][a-zA-Z0-9]+)?\.apk$", re.IGNORECASE)
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+MAX_SINGLE_APK_BYTES = 2 * 1024 * 1024 * 1024     # 2 GB
+MAX_BUNDLE_TOTAL_BYTES = 4 * 1024 * 1024 * 1024   # 4 GB
 
 
 @dataclass
@@ -50,6 +52,26 @@ def _read_manifest_pkg_ver(manifest_bytes: bytes) -> Tuple[str, str]:
         return "", ""
 
 
+def _score_base_apk_candidate(apk_path: Path) -> Tuple[int, int, int]:
+    """Score APK candidate: (has_manifest_and_dex, has_application_tag, file_size)."""
+    try:
+        with zipfile.ZipFile(apk_path, "r") as zf:
+            names = zf.namelist()
+            has_manifest = "AndroidManifest.xml" in names
+            dex_cnt = sum(1 for n in names if n.lower().endswith(".dex") and "/" not in n)
+            has_app = 0
+            if has_manifest:
+                try:
+                    txt = decode_axml_bytes(zf.read("AndroidManifest.xml"))
+                    if "<application" in txt:
+                        has_app = 1
+                except Exception:
+                    pass
+            return (1 if (has_manifest and dex_cnt > 0) else 0, has_app + dex_cnt, apk_path.stat().st_size)
+    except Exception:
+        return (0, 0, 0)
+
+
 def peek_package_identity(input_path: Path) -> Tuple[str, str]:
     """Quickly extract (package_name, version_name) from an APK or bundle before unpacking."""
     if not input_path.is_file() or not is_zip_archive(input_path):
@@ -73,7 +95,7 @@ def peek_package_identity(input_path: Path) -> Tuple[str, str]:
                     pass
 
             apk_entries = [n for n in names if n.lower().endswith(".apk") and not n.endswith("/")]
-            base_name = next((n for n in apk_entries if Path(n).name.lower() == "base.apk"), None)
+            base_name = next((n for n in apk_entries if Path(n).name.lower() in ("base.apk", "base-master.apk")), None)
             if not base_name and apk_entries:
                 base_name = max(apk_entries, key=lambda n: zf.getinfo(n).file_size)
             if base_name:
@@ -142,6 +164,7 @@ def extract_apk_units(
             raise ValueError(f"No .apk entries found in archive: {input_path}")
 
         extracted: List[Path] = []
+        total_written = 0
         for member in sorted(apk_members):
             safe_rel = Path(member.lstrip("/\\"))
             if ".." in safe_rel.parts:
@@ -149,11 +172,16 @@ def extract_apk_units(
             target = extract_dir / safe_rel
             target.parent.mkdir(parents=True, exist_ok=True)
             if not target.exists():
+                written_member = 0
                 with zf.open(member) as src, target.open("wb") as dst:
                     while True:
                         chunk = src.read(1024 * 256)
                         if not chunk:
                             break
+                        written_member += len(chunk)
+                        total_written += len(chunk)
+                        if written_member > MAX_SINGLE_APK_BYTES or total_written > MAX_BUNDLE_TOTAL_BYTES:
+                            raise ValueError(f"Bundle exceeded safe uncompressed size limit ({member})")
                         dst.write(chunk)
             extracted.append(target)
 
@@ -166,12 +194,12 @@ def extract_apk_units(
                 if main_apk:
                     break
     if not main_apk:
-        main_apk = next((p for p in extracted if p.name.lower() == "base.apk"), None)
+        main_apk = next((p for p in extracted if p.name.lower() in ("base.apk", "base-master.apk")), None)
     if not main_apk and metadata and metadata.get("package_name"):
         pkg_apk = f"{metadata['package_name']}.apk".lower()
         main_apk = next((p for p in extracted if p.name.lower() == pkg_apk), None)
     if not main_apk:
-        main_apk = max(extracted, key=lambda p: p.stat().st_size)
+        main_apk = max(extracted, key=_score_base_apk_candidate)
 
     units: List[BundleUnit] = [
         BundleUnit(apk_path=main_apk, role="MAIN", display_name=main_apk.stem)

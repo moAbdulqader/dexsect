@@ -37,6 +37,7 @@
     "security": "Sicherheit"
   },
   "sections": {
+    "executive": "Zusammenfassung",
     "overview": "Übersicht & Identität",
     "permissions": "Berechtigungen",
     "components": "Android-Komponenten",

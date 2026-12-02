@@ -6,8 +6,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
+from .platform_utils import detect_os_family, get_config_dir
 
-USER_CONFIG_PATH = Path.home() / ".config" / "dexsect" / "config.json"
+
+USER_CONFIG_PATH = get_config_dir() / "config.json"
 
 
 @dataclass
@@ -29,6 +31,7 @@ class RunConfig:
     jobs: int = 2
     jadx_jobs: int = 2
     max_depth: int = 10
+    timeout_sec: int = 1800
     java_xmx: Optional[str] = None
     resume: bool = False
     deobf: bool = False
@@ -69,27 +72,63 @@ def _probe_version(cmd: List[str]) -> str:
         return "Installed"
 
 
+def _os_hint(hints_by_os: Dict[str, str], os_fam: str) -> str:
+    return hints_by_os.get(os_fam) or hints_by_os.get("linux", "")
+
+
 def discover_tools(user_prefs: Optional[Dict[str, Any]] = None) -> Dict[str, ToolInfo]:
     prefs = user_prefs or {}
     custom_paths = prefs.get("tool_paths", {}) if isinstance(prefs.get("tool_paths"), dict) else {}
+    os_fam = detect_os_family()
 
     specs = [
-        ("java", ["java", "-version"], "decode, decompile", "pkg install openjdk-17"),
-        ("apktool", ["apktool", "--version"], "decode", "pkg install apktool"),
-        ("jadx", ["jadx", "--version"], "decompile", "pkg install jadx"),
-        ("hbc-decompiler", ["hbc-decompiler", "--help"], "frameworks (Hermes)", "pip install git+https://github.com/P1sec/hermes-dec.git"),
-        ("hbc-disassembler", ["hbc-disassembler", "--help"], "frameworks (Hermes)", "pip install git+https://github.com/P1sec/hermes-dec.git"),
-        ("hbctool", ["hbctool", "--help"], "frameworks (Hermes)", "pip install hbctool"),
-        ("js-beautify", ["js-beautify", "--version"], "frameworks (JS)", "pip install jsbeautifier"),
-        ("readelf", ["readelf", "--version"], "native (optional)", "pkg install binutils"),
-        ("ilspycmd", ["ilspycmd", "--version"], "frameworks (.NET)", "Install .NET SDK + ilspycmd"),
+        ("java", ["java", "-version"], "decode, decompile", {
+            "termux": "pkg install openjdk-17",
+            "linux": "sudo apt install openjdk-17-jre",
+            "macos": "brew install openjdk@17",
+            "windows": "winget install EclipseAdoptium.Temurin.17.JDK",
+        }),
+        ("apktool", ["apktool", "--version"], "decode", {
+            "termux": "pkg install apktool",
+            "linux": "sudo apt install apktool (or official jar wrapper)",
+            "macos": "brew install apktool",
+            "windows": "scoop install apktool (or choco install apktool)",
+        }),
+        ("jadx", ["jadx", "--version"], "decompile", {
+            "termux": "pkg install jadx",
+            "linux": "Install jadx release from GitHub / apt",
+            "macos": "brew install jadx",
+            "windows": "scoop install jadx",
+        }),
+        ("hbc-decompiler", ["hbc-decompiler", "--help"], "frameworks (Hermes)", {
+            "linux": "pip install git+https://github.com/P1sec/hermes-dec.git",
+        }),
+        ("hbc-disassembler", ["hbc-disassembler", "--help"], "frameworks (Hermes)", {
+            "linux": "pip install git+https://github.com/P1sec/hermes-dec.git",
+        }),
+        ("hbctool", ["hbctool", "--help"], "frameworks (Hermes)", {
+            "linux": "pip install hbctool",
+        }),
+        ("js-beautify", ["js-beautify", "--version"], "frameworks (JS)", {
+            "linux": "pip install jsbeautifier",
+        }),
+        ("readelf", ["readelf", "--version"], "native (optional)", {
+            "termux": "pkg install binutils",
+            "linux": "sudo apt install binutils",
+            "macos": "brew install binutils",
+            "windows": "Optional (built-in ELF parser handles .so)",
+        }),
+        ("ilspycmd", ["ilspycmd", "--version"], "frameworks (.NET)", {
+            "linux": "dotnet tool install -g ilspycmd",
+        }),
     ]
 
     found_map: Dict[str, ToolInfo] = {}
-    for name, ver_cmd, req, hint in specs:
+    for name, ver_cmd, req, hint_map in specs:
         bin_path = custom_paths.get(name) or shutil.which(name)
         if not bin_path and name == "hbc-decompiler":
             bin_path = shutil.which("hermes-dec.hbc-decompiler")
+        hint = _os_hint(hint_map, os_fam)
         if bin_path:
             ver = (
                 _probe_version([bin_path] + ver_cmd[1:])

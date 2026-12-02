@@ -37,6 +37,7 @@
     "security": "Безопасность"
   },
   "sections": {
+    "executive": "Сводка анализа",
     "overview": "Обзор и метаданные",
     "permissions": "Разрешения",
     "components": "Компоненты Android",

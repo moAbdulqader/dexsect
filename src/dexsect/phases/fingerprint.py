@@ -58,6 +58,14 @@ def inspect_unity_meta_bytes(hdr: bytes) -> Dict[str, Any]:
     return {"encrypted": True, "metadata_version": None}
 
 
+
+def _is_elf_file(path: Path) -> bool:
+    try:
+        with path.open("rb") as f:
+            return f.read(4) == b"\x7fELF"
+    except OSError:
+        return False
+
 def fingerprint_unit(unit: ArtifactUnit) -> None:
     dec = Path(unit.decode_dir) if unit.decode_dir else None
     src = Path(unit.source_path) if unit.source_path else None
@@ -123,6 +131,23 @@ def fingerprint_unit(unit: ArtifactUnit) -> None:
                         fw_so.append(rel_so)
                     else:
                         custom_so.append(so_ent.path)
+
+            for root, _dirs, files in os.walk(dec):
+                rel_root = Path(root).relative_to(dec).as_posix()
+                if rel_root.startswith(("smali", "res", "META-INF", "lib")):
+                    continue
+                for fn in files:
+                    fpath = Path(root) / fn
+                    if fn.lower().endswith(".so") or (fpath.suffix == "" and fpath.stat().st_size >= 64 and _is_elf_file(fpath)):
+                        so_low = fn.lower()
+                        rel_so = fpath.relative_to(dec).as_posix()
+                        for psig, plabel in PACKER_SO_SIGS.items():
+                            if psig in so_low:
+                                packers.add(f"{plabel} ({rel_so})")
+                        if any(so_low.startswith(pref) for pref in FRAMEWORK_SO_PREFIXES):
+                            fw_so.append(rel_so)
+                        else:
+                            custom_so.append(str(fpath))
 
         assets_dir = dec / "assets"
         if assets_dir.is_dir():

@@ -37,6 +37,7 @@
     "security": "安全指标"
   },
   "sections": {
+    "executive": "执行摘要",
     "overview": "概览与身份",
     "permissions": "权限",
     "components": "Android 组件",

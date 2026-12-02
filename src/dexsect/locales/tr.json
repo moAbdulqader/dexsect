@@ -37,6 +37,7 @@
     "security": "Güvenlik"
   },
   "sections": {
+    "executive": "Yönetici Özeti",
     "overview": "Genel Bakış ve Kimlik",
     "permissions": "İzinler",
     "components": "Android Bileşenleri",

@@ -62,14 +62,14 @@ class AssetsDbInspector(BaseInspector):
                 if obj_type == "table":
                     cols = [
                         {"name": r[1], "type": r[2], "pk": bool(r[5])}
-                        for r in cur.execute(f'PRAGMA table_info("{obj_name}")').fetchall()
+                        for r in cur.execute(f'PRAGMA table_info("{obj_name.replace(chr(34), chr(34)*2)}")').fetchall()
                     ]
                     fks = [
                         {"table": r[2], "from": r[3], "to": r[4]}
-                        for r in cur.execute(f'PRAGMA foreign_key_list("{obj_name}")').fetchall()
+                        for r in cur.execute(f'PRAGMA foreign_key_list("{obj_name.replace(chr(34), chr(34)*2)}")').fetchall()
                     ]
                     try:
-                        row_cnt = cur.execute(f'SELECT COUNT(*) FROM "{obj_name}"').fetchone()[0]
+                        row_cnt = cur.execute(f'SELECT COUNT(*) FROM "{obj_name.replace(chr(34), chr(34)*2)}"').fetchone()[0]
                     except Exception:
                         row_cnt = -1
 
@@ -85,7 +85,7 @@ class AssetsDbInspector(BaseInspector):
 
                     if profile == "deep" and row_cnt > 0:
                         try:
-                            sample = cur.execute(f'SELECT * FROM "{obj_name}" LIMIT 10').fetchall()
+                            sample = cur.execute(f'SELECT * FROM "{obj_name.replace(chr(34), chr(34)*2)}" LIMIT 10').fetchall()
                             findings.append(FindingItem(
                                 catalog_id="DB-003", domain="Databases", subdomain="SQLite",
                                 unit_id=uid, layer="assets", title=f"Sample Rows: {obj_name}",

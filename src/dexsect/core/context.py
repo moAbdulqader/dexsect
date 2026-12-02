@@ -178,3 +178,4 @@ class PipelineContext:
         self.ui = ui
         self.interrupted = False
         self.overall_start = time.time()
+        self.runtime_cache: Dict[str, Any] = {}

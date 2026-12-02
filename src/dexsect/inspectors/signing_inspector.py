@@ -1,3 +1,4 @@
+import hashlib
 import os
 import re
 import shutil
@@ -19,6 +20,120 @@ APK_SIG_V2_ID = 0x7109871A
 APK_SIG_V3_ID = 0xF05368C0
 APK_SIG_V31_ID = 0x1B93AD61
 
+
+
+OID_NAMES = {
+    (2, 5, 4, 3): "CN", (2, 5, 4, 6): "C", (2, 5, 4, 7): "L",
+    (2, 5, 4, 8): "ST", (2, 5, 4, 10): "O", (2, 5, 4, 11): "OU",
+}
+
+
+def _read_tlv(buf: bytes, off: int):
+    if off >= len(buf):
+        return None, 0, off
+    tag = buf[off]
+    off += 1
+    if off >= len(buf):
+        return None, 0, off
+    lb = buf[off]
+    off += 1
+    if lb & 0x80:
+        num = lb & 0x7F
+        if num == 0 or off + num > len(buf):
+            return None, 0, off
+        length = int.from_bytes(buf[off : off + num], "big")
+        off += num
+    else:
+        length = lb
+    if off + length > len(buf):
+        return None, 0, len(buf)
+    return tag, buf[off : off + length], off + length
+
+
+def _decode_oid(raw: bytes) -> tuple:
+    if not raw:
+        return ()
+    out = [raw[0] // 40, raw[0] % 40]
+    val = 0
+    for b in raw[1:]:
+        val = (val << 7) | (b & 0x7F)
+        if not (b & 0x80):
+            out.append(val)
+            val = 0
+    return tuple(out)
+
+
+def _parse_rdn_seq(seq_bytes: bytes) -> str:
+    parts = []
+    pos = 0
+    while pos < len(seq_bytes):
+        tag, rdn_set, pos = _read_tlv(seq_bytes, pos)
+        if tag is None:
+            break
+        spos = 0
+        while spos < len(rdn_set):
+            t2, atv, spos = _read_tlv(rdn_set, spos)
+            if t2 != 0x30:
+                continue
+            ot, ob, p2 = _read_tlv(atv, 0)
+            vt, vb, _ = _read_tlv(atv, p2)
+            if ot == 0x06 and vb:
+                key = OID_NAMES.get(_decode_oid(ob), ".".join(map(str, _decode_oid(ob))))
+                parts.append(f"{key}={vb.decode('utf-8', errors='replace')}")
+    return ", ".join(parts)
+
+
+def _parse_cert_pure_python(cert_bytes: bytes) -> Optional[Dict[str, str]]:
+    """Minimal pure-Python ASN.1 DER X.509 parser (handles raw DER and PKCS7-wrapped DER)."""
+    def _try_x509(buf: bytes) -> Optional[Dict[str, str]]:
+        t, cert_body, _ = _read_tlv(buf, 0)
+        if t != 0x30:
+            return None
+        t_tbs, tbs, _ = _read_tlv(cert_body, 0)
+        if t_tbs != 0x30:
+            return None
+        pos = 0
+        t0, v0, nxt = _read_tlv(tbs, pos)
+        if t0 == 0xA0:  # optional explicit version [0]
+            pos = nxt
+        t_ser, ser_b, pos = _read_tlv(tbs, pos)
+        if t_ser != 0x02:
+            return None
+        _t_alg, _alg_b, pos = _read_tlv(tbs, pos)
+        t_iss, iss_b, pos = _read_tlv(tbs, pos)
+        t_val, val_b, pos = _read_tlv(tbs, pos)
+        t_sub, sub_b, pos = _read_tlv(tbs, pos)
+        if t_iss != 0x30 or t_val != 0x30 or t_sub != 0x30:
+            return None
+        vpos = 0
+        _, nb_b, vpos = _read_tlv(val_b, vpos)
+        _, na_b, _ = _read_tlv(val_b, vpos)
+        sha256_fmt = ":".join(f"{b:02X}" for b in hashlib.sha256(buf).digest())
+        sha1_fmt = ":".join(f"{b:02X}" for b in hashlib.sha1(buf).digest())
+        return {
+            "subject": _parse_rdn_seq(sub_b),
+            "issuer": _parse_rdn_seq(iss_b),
+            "serial": ser_b.hex(),
+            "valid_from": nb_b.decode("ascii", errors="ignore"),
+            "valid_until": na_b.decode("ascii", errors="ignore"),
+            "sha1": sha1_fmt,
+            "sha256": sha256_fmt,
+            "sig_alg": "",
+            "key_info": "",
+        }
+
+    direct = _try_x509(cert_bytes)
+    if direct and (direct["subject"] or direct["issuer"]):
+        return direct
+    # Search inside PKCS7 SignedData [0] container for embedded X.509 certificate
+    idx = cert_bytes.find(b"\xa0\x03\x02\x01\x02")
+    if idx > 4:
+        for back in range(max(0, idx - 12), idx):
+            if cert_bytes[back] == 0x30:
+                res = _try_x509(cert_bytes[back:])
+                if res and (res["subject"] or res["issuer"]):
+                    return res
+    return None
 
 def _parse_cert_with_keytool(cert_bytes: bytes) -> Optional[Dict[str, str]]:
     keytool = shutil.which("keytool")
@@ -198,7 +313,7 @@ class SigningInspector(BaseInspector):
     def _emit_cert_findings(
         self, uid: str, label: str, cert_bytes: bytes, findings: List[FindingItem], parsed_certs: List[Dict[str, str]]
     ) -> None:
-        cinfo = _parse_cert_with_keytool(cert_bytes) or _parse_cert_with_openssl(cert_bytes)
+        cinfo = _parse_cert_with_keytool(cert_bytes) or _parse_cert_with_openssl(cert_bytes) or _parse_cert_pure_python(cert_bytes)
         if not cinfo:
             return
         cinfo["cert_file"] = label

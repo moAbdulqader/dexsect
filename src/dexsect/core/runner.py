@@ -6,13 +6,17 @@ import time
 from pathlib import Path
 from typing import Callable, List, Optional
 
+from .platform_utils import is_windows
+
 
 class CommandRunner:
-    def __init__(self, java_xmx: Optional[str] = None) -> None:
+    def __init__(self, java_xmx: Optional[str] = None, timeout_sec: int = 1800) -> None:
         self.java_xmx = java_xmx
+        self.timeout_sec = max(30, int(timeout_sec)) if timeout_sec else 0
         self._proc_lock = threading.Lock()
         self._active_proc: Optional[subprocess.Popen] = None
         self.interrupted = False
+        self.timed_out = False
 
     def install_signal_handlers(self, on_interrupt: Optional[Callable[[int], None]] = None) -> None:
         def handler(signum, frame):
@@ -22,19 +26,26 @@ class CommandRunner:
             self.terminate_active()
 
         signal.signal(signal.SIGINT, handler)
-        signal.signal(signal.SIGTERM, handler)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, handler)
 
     def terminate_active(self) -> None:
         with self._proc_lock:
             proc = self._active_proc
             if proc and proc.poll() is None:
-                try:
-                    os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
-                except Exception:
+                if is_windows():
                     try:
                         proc.terminate()
                     except Exception:
                         pass
+                else:
+                    try:
+                        os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+                    except Exception:
+                        try:
+                            proc.terminate()
+                        except Exception:
+                            pass
 
     def run_streamed(
         self,
@@ -50,9 +61,24 @@ class CommandRunner:
             existing = env.get("JAVA_OPTS", "")
             if "-Xmx" not in existing:
                 env["JAVA_OPTS"] = f"{existing} -Xmx{self.java_xmx}".strip()
-                j_existing = env.get("JADX_OPTS", "")
-                if "-Xmx" not in j_existing:
-                    env["JADX_OPTS"] = f"{j_existing} -Xmx{self.java_xmx}".strip()
+            j_existing = env.get("JADX_OPTS", "")
+            if "-Xmx" not in j_existing:
+                env["JADX_OPTS"] = f"{j_existing} -Xmx{self.java_xmx}".strip()
+
+        self.timed_out = False
+        popen_kwargs: dict = {
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+            "text": True,
+            "errors": "replace",
+            "bufsize": 1,
+            "cwd": str(cwd) if cwd else None,
+            "env": env,
+        }
+        if is_windows():
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        else:
+            popen_kwargs["start_new_session"] = True
 
         log_file.parent.mkdir(parents=True, exist_ok=True)
         with log_file.open("w", encoding="utf-8", errors="replace") as lf:
@@ -62,17 +88,7 @@ class CommandRunner:
             lf.write("-" * 60 + "\n")
             lf.flush()
 
-            proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                errors="replace",
-                bufsize=1,
-                cwd=str(cwd) if cwd else None,
-                env=env,
-                start_new_session=True,
-            )
+            proc = subprocess.Popen(cmd, **popen_kwargs)
             with self._proc_lock:
                 self._active_proc = proc
 
@@ -87,14 +103,21 @@ class CommandRunner:
 
             t = threading.Thread(target=reader, daemon=True)
             t.start()
+            start_mono = time.monotonic()
 
             while proc.poll() is None:
+                if self.timeout_sec > 0 and (time.monotonic() - start_mono) > self.timeout_sec:
+                    self.timed_out = True
+                    lf.write(f"\n[DEXSECT TIMEOUT] Process exceeded {self.timeout_sec}s limit; terminating.\n")
+                    lf.flush()
+                    self.terminate_active()
+                    break
                 if on_tick:
                     on_tick()
                 time.sleep(0.25)
 
             t.join(timeout=2.0)
-            rc = proc.returncode if proc.returncode is not None else -1
+            rc = proc.returncode if proc.returncode is not None else (-9 if self.timed_out else -1)
 
         with self._proc_lock:
             self._active_proc = None

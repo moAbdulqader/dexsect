@@ -19,6 +19,8 @@ class ReportPlugin(BaseAnalysisPlugin):
         formats: Optional[List[str]] = None,
         out_dir: Optional[Path] = None,
         lang: str = "en",
+        include_noise: bool = False,
+        full_json: bool = False,
     ) -> Dict[str, Any]:
         t0 = time.time()
         analysis_dir = ctx.state.root / "10_Analysis"
@@ -53,7 +55,7 @@ class ReportPlugin(BaseAnalysisPlugin):
 
         db = FindingsDB(db_path)
         try:
-            files = generate_analysis_reports(ctx.state, db, summary_data, target_out, fmts, lang=lang)
+            files = generate_analysis_reports(ctx.state, db, summary_data, target_out, fmts, lang=lang, include_noise=include_noise, full_json=full_json)
             dur = round(time.time() - t0, 3)
             ui.inc_stat("success")
             ui.inc_stat("done")

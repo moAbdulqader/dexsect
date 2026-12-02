@@ -32,7 +32,7 @@ def load_locale(lang: str = "en") -> Dict[str, Any]:
                 merged["lang"] = custom.get("lang", lang_clean)
                 merged["dir"] = custom.get("dir", en_data["dir"])
                 merged["name"] = custom.get("name", lang_clean)
-                for sec in ("ui", "kpis", "sections"):
+                for sec in ("ui", "kpis", "sections", "md"):
                     merged[sec] = {**en_data[sec], **custom.get(sec, {})}
                 return merged
             except Exception:

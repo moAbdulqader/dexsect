@@ -104,7 +104,7 @@ class PipelineEngine:
             jobs=str(cfg.jobs),
         )
 
-        runner = CommandRunner(java_xmx=cfg.java_xmx)
+        runner = CommandRunner(java_xmx=cfg.java_xmx, timeout_sec=cfg.timeout_sec)
         ctx = PipelineContext(cfg=cfg, state=state, ui=ui)
 
         def on_sig(signum: int) -> None:

@@ -10,6 +10,8 @@ from typing import Deque, Dict, List, Set, Tuple
 from ..core.context import ArtifactUnit, PipelineContext
 from ..core.runner import CommandRunner
 from ..core.utils import compute_sha256, count_tree, safe_slug
+import zipfile
+from ..parsers.axml import decode_axml_bytes
 from ..parsers.bundle import extract_apk_units
 from .base import BasePhase, PhaseResult
 
@@ -249,7 +251,7 @@ class DecodePhase(BasePhase):
                 unit.decode_dir = str(job.decode_dir)
                 unit.manifest_xml = str(manifest_p) if manifest_p.is_file() else ""
                 unit.apktool_yml = str(yml_p) if yml_p.is_file() else ""
-                unit.phase_status["decode"] = "SUCCESS"
+                unit.phase_status["decode"] = "PARTIAL_NORES" if res_fallback_used else "SUCCESS"
                 unit.metrics["files_count"] = f_cnt
                 unit.metrics["bytes_total"] = b_tot
                 state.upsert_unit(unit)
@@ -305,6 +307,40 @@ class DecodePhase(BasePhase):
             if runner.interrupted:
                 break
 
+            # Automatic --no-res fallback if Apktool failed due to resource obfuscation (e.g., AndResGuard)
+            res_fallback_used = False
+            if rc != 0 and not skip_res:
+                ui.push_event("WARN", f"Apktool res failed (rc={rc}); retrying with --no-res fallback...")
+                state.log(self.name, f"Retrying [{unit_id}] with --no-res fallback")
+                if job.decode_dir.exists():
+                    shutil.rmtree(job.decode_dir, ignore_errors=True)
+                fb_cmd = [x for x in cmd if x not in ("--keep-broken-res",)]
+                fb_cmd.insert(2, "--no-res")
+                fb_log = state.task_log_dir / f"decode_{unit_id}_{safe_slug(job.display_name)}_nores.log"
+                rc = runner.run_streamed(
+                    fb_cmd, fb_log, on_line=ui.push_stream, on_tick=ui.render, inject_java_xmx=True
+                )
+                if runner.interrupted:
+                    break
+                if rc == 0 and job.decode_dir.is_dir():
+                    res_fallback_used = True
+                    # Ensure readable AndroidManifest.xml via pure-Python AXML decoder
+                    m_out = job.decode_dir / "AndroidManifest.xml"
+                    try:
+                        if m_out.is_file():
+                            m_out.write_text(decode_axml_bytes(m_out.read_bytes()), encoding="utf-8")
+                        elif zipfile.is_zipfile(job.apk_path):
+                            with zipfile.ZipFile(job.apk_path, "r") as zf:
+                                if "AndroidManifest.xml" in zf.namelist():
+                                    m_out.write_text(decode_axml_bytes(zf.read("AndroidManifest.xml")), encoding="utf-8")
+                    except Exception:
+                        pass
+                    state.record_error(
+                        self.name, job.display_name,
+                        "Apktool resources failed; recovered smali/assets/lib/manifest via --no-res fallback",
+                        exit_code=0, log_file=str(task_log),
+                    )
+
             processed += 1
             manifest_p = job.decode_dir / "AndroidManifest.xml"
             yml_p = job.decode_dir / "apktool.yml"
@@ -325,7 +361,7 @@ class DecodePhase(BasePhase):
                 complete_marker.touch()
                 succeeded += 1
                 ui.inc_stat("success")
-                unit.phase_status["decode"] = "SUCCESS"
+                unit.phase_status["decode"] = "PARTIAL_NORES" if res_fallback_used else "SUCCESS"
                 ui.push_event("OK", f"Decoded [{unit_id}] {job.display_name}")
 
                 f_cnt = b_tot = 0

@@ -37,6 +37,7 @@
     "security": "セキュリティ指標"
   },
   "sections": {
+    "executive": "エグゼクティブサマリー",
     "overview": "概要と基本情報",
     "permissions": "権限",
     "components": "Android コンポーネント",

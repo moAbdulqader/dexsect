@@ -7,6 +7,8 @@ import time
 from collections import deque
 from typing import Deque, Dict
 
+import atexit
+from .platform_utils import enable_windows_vt100
 from .utils import format_bytes, format_duration
 
 
@@ -75,7 +77,9 @@ class TerminalDashboard:
     def __init__(self, version: str, quiet: bool = False, no_color: bool = False) -> None:
         self.version = version
         self.quiet = quiet
+        enable_windows_vt100()
         self.is_tty = (not quiet) and sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+        atexit.register(self.stop)
         self.c = Colors(enabled=self.is_tty and not no_color)
         self.lock = threading.Lock()
         self.started = False
@@ -216,7 +220,7 @@ class TerminalDashboard:
             self.spin_idx += 1
 
             metric_lbl = self.meta.get("metric_label", "Files")
-            metric_val = f"{self.stats['files_indexed']} ({format_bytes(self.stats['bytes_indexed'])})"
+            metric_val = f"{self.stats['files_indexed']} ({format_bytes(self.stats['bytes_indexed'])})" if self.stats.get("bytes_indexed", 0) > 0 else f"{self.stats['files_indexed']}"
 
             lines = [
                 f"{c.CYAN}{c.BOLD}{sep}{c.RESET}",
@@ -226,7 +230,7 @@ class TerminalDashboard:
                 f"{c.GRAY}Work  :{c.RESET} {self.meta['output']}",
                 f"{c.GRAY}Engine:{c.RESET} {self.meta['engine']} | Jobs: {self.meta['jobs']}",
                 f"{c.GRAY}{sub_sep}{c.RESET}",
-                f"{c.BOLD}Phase :{c.RESET} {c.CYAN}[{bar}]{c.RESET} {pct:3d}% ({done}/{total})",
+                f"{c.BOLD}Tasks :{c.RESET} {c.CYAN}[{bar}]{c.RESET} {pct:3d}% ({done}/{total})",
                 f"{c.GRAY}Time  :{c.RESET} Total {format_duration(now - self.pipeline_start)} | Phase {format_duration(now - self.phase_start)} | ETA {self._compute_eta(now)}",
                 (
                     f"{c.GREEN}OK:{self.stats['success']}{c.RESET}  "

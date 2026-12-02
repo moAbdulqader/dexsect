@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Set, Tuple
 from ..core.context import ArtifactUnit, PipelineContext
 from ..storage.findings_db import FindingItem, FindingsDB
 from .base import BaseInspector, InspectorResult
+from .text_scanner import classify_code_scope, scan_text_lines
 
 
 PKG_RE = re.compile(r"^\s*package\s+([a-zA-Z0-9_.]+)\s*;")
@@ -39,7 +40,7 @@ CODE_RULES: List[Tuple[str, str, str, str, re.Pattern, str]] = [
     ("REF-004", "Code Intelligence", "Sensitive APIs", "Storage/DB API", re.compile(r"\b(?:getSharedPreferences|openOrCreateDatabase|SQLiteDatabase|ContentResolver)\b"), "deep"),
     ("REF-005", "Code Intelligence", "Sensitive APIs", "Hardware/Sensor", re.compile(r"\b(?:LocationManager|CameraManager|AudioRecord|BluetoothAdapter|ClipboardManager|AccessibilityService)\b"), "standard"),
     ("REF-006", "Code Intelligence", "Sensitive APIs", "PkgMgr/IPC", re.compile(r"\b(?:getInstalledPackages|getInstalledApplications|queryIntentActivities)\b"), "deep"),
-    ("SEC-003", "Security Indicators", "TLS", "TrustManager/Verifier", re.compile(r"\b(?:X509TrustManager|HostnameVerifier|checkServerTrusted|SSLContext\.getInstance)\b"), "standard"),
+    ("SEC-003", "Security Indicators", "TLS", "TrustManager/Verifier", re.compile(r"(?:implements\s+[^{]*\b(?:X509TrustManager|HostnameVerifier)\b|new\s+(?:X509TrustManager|HostnameVerifier)\s*\(|\.(?:setHostnameVerifier|setDefaultHostnameVerifier|setSSLSocketFactory)\s*\(|public\s+(?:boolean\s+verify|void\s+checkServerTrusted)\s*\(|ALLOW_ALL_HOSTNAME_VERIFIER|SSLContext\.getInstance\s*\(\s*\"(?:SSL|SSLv3|TLSv1|TLSv1\.1)\")"), "standard"),
     ("SEC-004", "Security Indicators", "WebView", "WebView Security", re.compile(r"\b(?:setJavaScriptEnabled|setAllowFileAccess|setAllowUniversalAccessFromFileURLs|setWebContentsDebuggingEnabled)\s*\([^)]*\)"), "standard"),
     ("SEC-005", "Security Indicators", "Crypto", "Crypto API", re.compile(r"\b(?:Cipher\.getInstance|MessageDigest\.getInstance|SecretKeySpec|IvParameterSpec|KeyStore\.getInstance)\s*\(([^)]*)\)"), "standard"),
     ("SEC-006", "Security Indicators", "Hardening", "Anti-Analysis/Root", re.compile(r"(?:/system/bin/su|/system/xbin/su|com\.noshufou\.android\.su|de\.robv\.android\.xposed|frida-server|isDebuggerConnected|RootBeer|ro\.kernel\.qemu)"), "standard"),
@@ -49,7 +50,7 @@ CODE_RULES: List[Tuple[str, str, str, str, re.Pattern, str]] = [
 
 class CodeInspector(BaseInspector):
     name = "code"
-    description = "Analyze decompiled Java/Kotlin, Kotlin metadata, JADX recovery gap, and API indicators"
+    description = "Analyze decompiled Java/Kotlin, Kotlin metadata, JADX recovery gap, scope & shared line scan"
     domains = ["Code Intelligence", "Permissions", "Intents & Deep Links", "Network & URLs", "Security Indicators"]
     catalog_ids = [
         "COD-001", "COD-002", "COD-003", "COD-GAP-001", "KOT-001",
@@ -70,14 +71,27 @@ class CodeInspector(BaseInspector):
         findings: List[FindingItem] = []
         summary: Dict[str, Any] = {}
 
+        # Load App package names and declared permissions from Manifest findings
+        app_pkgs: Dict[str, str] = {}
+        for r in db.query_findings(catalog_ids=["APP-001"]):
+            app_pkgs[r["unit_id"]] = r["value"]
+
         manifest_perms: Dict[str, Set[str]] = {}
         for r in db.query_findings(catalog_ids=["PER-001", "PER-006"]):
             manifest_perms.setdefault(r["unit_id"], set()).add(r["value"])
+
+        # Shared single-pass scanner buffers for Java files (avoids reading 58k files twice!)
+        also_scan_text = ctx.runtime_cache.get("run_scanner_with_code", True)
+        text_strings_rows: List[tuple] = []
+        seen_domains: Dict[str, Set[str]] = {}
+        seen_text_vals: Set[Tuple[str, str, str, str]] = set()
+        java_scanned_units: Set[str] = set()
 
         for unit in units:
             java_root = Path(unit.java_dir) if unit.java_dir else None
             dec = Path(unit.decode_dir) if unit.decode_dir else None
             src_scan_root = (java_root / "sources") if (java_root and (java_root / "sources").is_dir()) else java_root
+            app_pkg = app_pkgs.get(unit.unit_id, "")
 
             packages: Set[str] = set()
             type_counts = {"class": 0, "interface": 0, "enum": 0, "@interface": 0}
@@ -88,7 +102,7 @@ class CodeInspector(BaseInspector):
             total_lines = 0
             scanned_src_cnt = 0
             last_tick = time.time()
-            rule_hit_caps: Dict[str, int] = {}
+            third_party_caps: Dict[str, int] = {}
 
             if dec and (dec / "kotlin").is_dir():
                 for km in (dec / "kotlin").rglob("*.kotlin_module"):
@@ -114,6 +128,8 @@ class CodeInspector(BaseInspector):
 
                         rel_cls = fp.relative_to(src_scan_root).with_suffix("").as_posix()
                         java_rel_classes.add(rel_cls)
+                        primary_cls = rel_cls.replace("/", ".")
+                        scope = classify_code_scope(primary_cls, app_pkg)
 
                         try:
                             text = fp.read_text(encoding="utf-8", errors="ignore")
@@ -123,9 +139,18 @@ class CodeInspector(BaseInspector):
                         lines = text.splitlines()
                         total_lines += len(lines)
                         pkg_name = ""
-                        primary_cls = rel_cls.replace("/", ".")
 
-                        for ln_no, line in enumerate(lines, start=1):
+                        # Run shared network/secret/string scanner on the same in-memory lines!
+                        if also_scan_text:
+                            scan_text_lines(
+                                unit.unit_id, "java", str(fp), lines, profile, scope,
+                                findings, text_strings_rows, seen_domains, seen_text_vals,
+                                class_name=primary_cls,
+                            )
+
+                        num_lines = len(lines)
+                        for idx_l, line in enumerate(lines):
+                            ln_no = idx_l + 1
                             if not pkg_name:
                                 pm = PKG_RE.match(line)
                                 if pm:
@@ -137,12 +162,12 @@ class CodeInspector(BaseInspector):
                                 if tm:
                                     tkind, tname = tm.group(1), tm.group(2)
                                     type_counts[tkind] = type_counts.get(tkind, 0) + 1
-                                    if profile == "deep":
+                                    if profile == "deep" or scope == "app":
                                         findings.append(FindingItem(
                                             catalog_id="COD-001", domain="Code Intelligence", subdomain="Java/Kotlin",
                                             unit_id=unit.unit_id, layer="java", title=tkind,
                                             value=f"{pkg_name}.{tname}" if pkg_name else tname,
-                                            file_path=str(fp), line_no=ln_no, class_name=primary_cls,
+                                            file_path=str(fp), line_no=ln_no, class_name=primary_cls, scope=scope,
                                         ))
                                 if "@Metadata(" in line:
                                     kotlin_meta_hits += 1
@@ -154,7 +179,7 @@ class CodeInspector(BaseInspector):
                                         catalog_id="COD-003", domain="Code Intelligence", subdomain="JNI",
                                         unit_id=unit.unit_id, layer="java", title=f"native {nm.group(1)}",
                                         value=line.strip()[:240], file_path=str(fp), line_no=ln_no,
-                                        class_name=primary_cls, method_name=nm.group(1),
+                                        class_name=primary_cls, method_name=nm.group(1), scope=scope,
                                     ))
 
                             if ".permission." in line:
@@ -164,28 +189,37 @@ class CodeInspector(BaseInspector):
                                     findings.append(FindingItem(
                                         catalog_id="PER-010", domain="Permissions", subdomain="Code",
                                         unit_id=unit.unit_id, layer="java", title="Code Permission Ref",
-                                        value=p_str, file_path=str(fp), line_no=ln_no, class_name=primary_cls,
+                                        value=p_str, file_path=str(fp), line_no=ln_no, class_name=primary_cls, scope=scope,
                                     ))
 
-                            if CODE_PREFILTER_RE.search(line):
+                            if not line.lstrip().startswith(("import ", "package ")) and CODE_PREFILTER_RE.search(line):
+                                # 3-line lookahead join if call parentheses span multiple lines
+                                target_expr = line
+                                if line.count("(") > line.count(")") and idx_l + 1 < num_lines:
+                                    target_expr = " ".join(x.strip() for x in lines[idx_l : min(num_lines, idx_l + 4)])
                                 for cid, dom, sub, title, rx, min_prof in CODE_RULES:
                                     if min_prof == "deep" and profile != "deep":
                                         continue
                                     if profile == "fast" and min_prof != "fast":
                                         continue
-                                    cap = 500 if profile == "standard" else 5000
-                                    if rule_hit_caps.get(cid, 0) >= cap:
-                                        continue
-                                    m = rx.search(line)
+                                    # NEVER starve primary app code; cap only third_party SDK noise in standard mode
+                                    if scope == "third_party" and profile == "standard":
+                                        if third_party_caps.get(cid, 0) >= 350:
+                                            continue
+                                    m = rx.search(target_expr)
                                     if m:
-                                        rule_hit_caps[cid] = rule_hit_caps.get(cid, 0) + 1
+                                        if scope == "third_party":
+                                            third_party_caps[cid] = third_party_caps.get(cid, 0) + 1
                                         val = m.group(1) if (m.lastindex and m.group(1)) else m.group(0)
                                         findings.append(FindingItem(
                                             catalog_id=cid, domain=dom, subdomain=sub,
                                             unit_id=unit.unit_id, layer="java", title=title,
-                                            value=f"{val.strip()}  |  {line.strip()[:160]}",
-                                            file_path=str(fp), line_no=ln_no, class_name=primary_cls,
+                                            value=f"{val.strip()}  |  {target_expr.strip()[:160]}",
+                                            file_path=str(fp), line_no=ln_no, class_name=primary_cls, scope=scope,
                                         ))
+
+                if also_scan_text and scanned_src_cnt > 0:
+                    java_scanned_units.add(unit.unit_id)
 
                 findings.append(FindingItem(
                     catalog_id="COD-002", domain="Code Intelligence", subdomain="Java/Kotlin",
@@ -226,7 +260,7 @@ class CodeInspector(BaseInspector):
                         findings.append(FindingItem(
                             catalog_id="COD-GAP-001", domain="Code Intelligence", subdomain="Recovery",
                             unit_id=unit.unit_id, layer="smali", title="Missing from JADX",
-                            value=cls, class_name=cls,
+                            value=cls, class_name=cls, scope=classify_code_scope(cls, app_pkg),
                         ))
 
             summary[unit.unit_id] = {
@@ -236,6 +270,12 @@ class CodeInspector(BaseInspector):
                 "jadx_missing_classes": len(missing_from_jadx),
                 "kotlin_metadata_classes": kotlin_meta_hits,
             }
+
+        if also_scan_text:
+            ctx.runtime_cache["java_scanned_units"] = java_scanned_units
+            ctx.runtime_cache["java_seen_domains"] = seen_domains
+            if text_strings_rows:
+                db.insert_strings(text_strings_rows)
 
         inserted = db.insert_findings(findings)
         return InspectorResult(

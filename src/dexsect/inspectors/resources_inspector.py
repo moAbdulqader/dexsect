@@ -152,11 +152,27 @@ class ResourcesInspector(BaseInspector):
                             pass
                     elif low in (".env", "awsconfiguration.json", "amplifyconfiguration.json") or low.endswith(".properties"):
                         try:
-                            txt = f.read_text(encoding="utf-8", errors="replace")[:4000]
+                            raw_bytes = f.read_bytes()[:32768]
+                            if b"\x00" in raw_bytes:
+                                continue
+                            txt = raw_bytes.decode("utf-8", errors="replace")
+                            if "\ufffd" in txt or len(txt.strip()) == 0:
+                                continue
+                            cfg_kw = ("version=", "client=", "endpoint", "host=", "url=", "api_key", "apikey", "firebase", "aws", "project", "app_id", "secret", "token", "port=", "env=", "debug=")
+                            if low.endswith(".properties"):
+                                matched_lines = [
+                                    ln.strip() for ln in txt.splitlines()
+                                    if ln.strip() and not ln.strip().startswith("#") and "=" in ln and any(kw in ln.lower() for kw in cfg_kw)
+                                ]
+                                if not matched_lines:
+                                    continue
+                                txt_out = "\n".join(matched_lines)[:3000]
+                            else:
+                                txt_out = txt[:3000]
                             findings.append(FindingItem(
                                 catalog_id="CFG-003", domain="Configuration & IDs", subdomain="Configs",
                                 unit_id=unit.unit_id, layer="assets", title=f.name,
-                                value=txt, file_path=str(f),
+                                value=txt_out, file_path=str(f),
                             ))
                         except Exception:
                             pass

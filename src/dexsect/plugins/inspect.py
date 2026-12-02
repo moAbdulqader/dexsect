@@ -1,5 +1,6 @@
 import json
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 from ..core.context import PipelineContext
@@ -7,6 +8,7 @@ from ..inspectors.assets_db_inspector import AssetsDbInspector
 from ..inspectors.base import BaseInspector
 from ..inspectors.bundle_inspector import BundleInspector
 from ..inspectors.code_inspector import CodeInspector
+from ..inspectors.custom_rules_inspector import CustomRulesInspector, load_rule_packs
 from ..inspectors.dex_inspector import DexInspector
 from ..inspectors.manifest_inspector import ManifestInspector
 from ..inspectors.native_fw_inspector import NativeFwInspector
@@ -17,7 +19,7 @@ from ..storage.findings_db import FindingsDB
 from .base import BaseAnalysisPlugin
 
 
-def get_registered_inspectors() -> List[BaseInspector]:
+def get_registered_inspectors(rule_paths: Optional[List[Path]] = None) -> List[BaseInspector]:
     return [
         BundleInspector(),
         SigningInspector(),
@@ -28,6 +30,7 @@ def get_registered_inspectors() -> List[BaseInspector]:
         CodeInspector(),
         NativeFwInspector(),
         ScannerInspector(),
+        CustomRulesInspector(rule_paths=rule_paths),
     ]
 
 
@@ -42,6 +45,7 @@ class InspectPlugin(BaseAnalysisPlugin):
         only_filters: Optional[Set[str]] = None,
         skip_filters: Optional[Set[str]] = None,
         unit_filter: Optional[str] = None,
+        rule_paths: Optional[List[Path]] = None,
     ) -> Dict[str, Any]:
         t0 = time.time()
         analysis_dir = ctx.state.root / "10_Analysis"
@@ -56,9 +60,10 @@ class InspectPlugin(BaseAnalysisPlugin):
         if unit_filter:
             units = [u for u in units if u.unit_id == unit_filter]
 
+        has_custom = bool(load_rule_packs(rule_paths or []))
         inspectors = [
-            ins for ins in get_registered_inspectors()
-            if ins.is_selected(only_set, skip_set)
+            ins for ins in get_registered_inspectors(rule_paths=rule_paths)
+            if ins.is_selected(only_set, skip_set) and (ins.name != 'custom_rules' or has_custom)
         ]
 
         ui = ctx.ui
@@ -81,6 +86,8 @@ class InspectPlugin(BaseAnalysisPlugin):
         if not only_set and not unit_filter:
             db.clear_all()
 
+        ins_names = {ins.name for ins in inspectors}
+        ctx.runtime_cache["run_scanner_with_code"] = ("code" in ins_names and "scanner" in ins_names)
         results_meta: Dict[str, Any] = {}
         try:
             for idx, ins in enumerate(inspectors, start=1):
@@ -110,6 +117,8 @@ class InspectPlugin(BaseAnalysisPlugin):
                 ui.inc_stat("success")
                 ui.inc_stat("done")
                 ui.inc_stat("files_indexed", res.findings_count)
+                db_sz = sum(p.stat().st_size for p in (db_path, db_path.with_name(db_path.name + "-wal")) if p.is_file())
+                ui.update_stats(bytes_indexed=db_sz)
                 ui.push_event("OK", f"{ins.name}: {res.findings_count} items ({res.duration_sec}s)")
                 ui.render()
 

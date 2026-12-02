@@ -37,6 +37,7 @@
     "security": "Indicadores Seguridad"
   },
   "sections": {
+    "executive": "Resumen Ejecutivo",
     "overview": "Resumen e Identidad",
     "permissions": "Permisos",
     "components": "Componentes Android",
