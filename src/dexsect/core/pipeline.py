@@ -1,7 +1,7 @@
 import time
 import zipfile
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from .. import __version__
 from ..phases.base import BasePhase, PhaseResult, bootstrap_external_target
@@ -85,7 +85,13 @@ class PipelineEngine:
     def __init__(self, registry: PluginRegistry) -> None:
         self.registry = registry
 
-    def execute(self, cfg: RunConfig, phase_names: List[str]) -> Tuple[int, WorkspaceState, Dict[str, PhaseResult]]:
+    def execute(
+        self,
+        cfg: RunConfig,
+        phase_names: List[str],
+        extra_stages: Optional[List[str]] = None,
+        shared_ui: Optional[TerminalDashboard] = None,
+    ) -> Tuple[int, WorkspaceState, Dict[str, PhaseResult]]:
         state = WorkspaceState(root=cfg.output_dir, target_input=str(cfg.target_path))
         state.init_dirs()
         state.load()
@@ -96,7 +102,8 @@ class PipelineEngine:
         if "decode" not in phase_names:
             bootstrap_external_target(state, cfg.target_path)
 
-        ui = TerminalDashboard(version=__version__, quiet=cfg.quiet, no_color=cfg.no_color)
+        ui = shared_ui or TerminalDashboard(version=__version__, quiet=cfg.quiet, no_color=cfg.no_color)
+        ui.set_pipeline_stages(list(phase_names) + list(extra_stages or []))
         ui.set_meta(
             input=cfg.target_path.name,
             type=state.data.get("input_kind") or "AUTO",
@@ -118,7 +125,9 @@ class PipelineEngine:
         total_phases = len(phase_names)
         exit_code = 0
 
-        ui.start()
+        owns_ui = not ui.started
+        if owns_ui:
+            ui.start()
         try:
             for idx, pname in enumerate(phase_names, start=1):
                 if runner.interrupted:
@@ -129,6 +138,7 @@ class PipelineEngine:
                 phase: BasePhase = factory()
                 res = phase.run(ctx, runner, f"{idx}/{total_phases}")
                 results[pname] = res
+                ui.finish_stage(pname, res.status, res.duration_sec)
                 if res.status == "INTERRUPTED":
                     exit_code = 130
                     break
@@ -137,6 +147,7 @@ class PipelineEngine:
                     break
         finally:
             state.save()
-            ui.stop()
+            if owns_ui:
+                ui.stop()
 
         return exit_code, state, results

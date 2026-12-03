@@ -46,7 +46,7 @@ class ReportPlugin(BaseAnalysisPlugin):
             ui.start()
 
         fmts = formats or ["all"]
-        ui.begin_phase("REPORT", f"REPORT ({lang.upper()})", "HTML / MD / JSON", metric_label="Reports")
+        ui.begin_phase("REPORT", f"REPORT ({lang.upper()})", "HTML / MD / JSON", metric_label="Reports", stage_key="report")
         ui.set_meta(input=ctx.cfg.target_path.name, type="REPORT", output=str(target_out))
         ui.update_stats(total=1)
         ui.set_active(id="RPT", name="Analysis Reports", role=lang.upper(), depth="0", hash=",".join(fmts), step="BUILD_REPORTS")
@@ -60,6 +60,7 @@ class ReportPlugin(BaseAnalysisPlugin):
             ui.inc_stat("success")
             ui.inc_stat("done")
             ui.inc_stat("files_indexed", len(files))
+            ui.finish_stage("report", "COMPLETED", dur)
             ui.push_event("OK", f"Generated {len(files)} report file(s) ({lang}) in {dur}s")
             ui.render()
 

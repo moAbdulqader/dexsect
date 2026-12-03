@@ -959,15 +959,15 @@ def _print_clean_summary(
     ws_ref = m.group(1) if m else str(state.root)
 
     print("")
-    print(f"{c.CYAN}{c.BOLD}================================================================{c.RESET}")
-    print(f"{c.CYAN}{c.BOLD}  DexSect v{__version__} :: Completed in {format_duration(elapsed)}{c.RESET}")
-    print(f"{c.CYAN}{c.BOLD}================================================================{c.RESET}")
-    print(f"{c.GRAY}Workspace :{c.RESET} {ws_short}")
+    print(f"{c.CRIMSON}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{c.RESET}")
+    print(f"{c.CRIMSON}◆ {c.ORANGE}{c.BOLD}Dex{c.CREAM}{c.BOLD}Sect{c.RESET} {c.MUTED}v{__version__}{c.RESET}  {c.CRIMSON}│{c.RESET}  {c.OK}Completed in {format_duration(elapsed)}{c.RESET}")
+    print(f"{c.CRIMSON}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{c.RESET}")
+    print(f"{c.MUTED}Workspace :{c.RESET} {c.CREAM}{ws_short}{c.RESET}")
 
     if results:
-        print(f"\n{c.BOLD}Phases:{c.RESET}")
+        print(f"\n{c.ORANGE}{c.BOLD}Pipeline Summary:{c.RESET}")
         for pname, pres in results.items():
-            col = c.GREEN if pres.status == "COMPLETED" else (c.RED if pres.status == "FAILED" else c.YELLOW)
+            col = c.OK if pres.status == "COMPLETED" else (c.ERR if pres.status == "FAILED" else c.WARN)
             extra = ""
             if pname == "decode" and pres.details:
                 extra = f"({pres.details.get('files_indexed', 0)} files)"
@@ -975,14 +975,14 @@ def _print_clean_summary(
                 extra = f"({pres.details.get('java_files', 0)} java files)"
             elif pname == "native" and pres.details:
                 extra = f"({pres.details.get('libs_processed', 0)} libs, {pres.details.get('total_jni_symbols', 0)} JNI)"
-            print(f"  - {pname:<12} {col}{pres.status:<11}{c.RESET} {format_duration(pres.duration_sec)} {c.GRAY}{extra}{c.RESET}")
+            print(f"  - {pname:<12} {col}{pres.status:<11}{c.RESET} {format_duration(pres.duration_sec)} {c.MUTED}{extra}{c.RESET}")
 
     if ins_res:
         tot_f = sum(ins_res["counts_by_domain"].values())
         dom_n = len(ins_res["counts_by_domain"])
-        print(f"  - {'inspect':<12} {c.GREEN}{'COMPLETED':<11}{c.RESET} {ins_res['duration_sec']}s {c.GRAY}({tot_f} findings across {dom_n} domains){c.RESET}")
+        print(f"  - {'inspect':<12} {c.OK}{'COMPLETED':<11}{c.RESET} {ins_res['duration_sec']}s {c.MUTED}({tot_f} findings across {dom_n} domains){c.RESET}")
 
-    print(f"\n{c.BOLD}Key Outputs:{c.RESET}")
+    print(f"\n{c.ORANGE}{c.BOLD}Key Outputs:{c.RESET}")
     if (state.report_dir / "UNPACK_MAP.txt").is_file():
         print(f"  * Unpack Map  : {_short_path(state.report_dir / 'UNPACK_MAP.txt', state.root)}")
     if (state.root / "10_Analysis" / "findings.db").is_file():
@@ -993,9 +993,9 @@ def _print_clean_summary(
 
     err_cnt = len(state.data.get("errors", []))
     if err_cnt:
-        print(f"  * {c.YELLOW}Warnings/Errs: {err_cnt} logged -> 07_Logs/errors.log{c.RESET}")
+        print(f"  * {c.WARN}Warnings/Errs: {err_cnt} logged -> 07_Logs/errors.log{c.RESET}")
 
-    print(f"\n{c.BOLD}Next Steps:{c.RESET}")
+    print(f"\n{c.ORANGE}{c.BOLD}Next Steps:{c.RESET}")
     if ins_res or (state.root / "10_Analysis" / "findings.db").is_file():
         print(f"  dexsect query {ws_ref} --summary")
         print(f"  dexsect query {ws_ref} --id ACT-005,NET-001 --scope app --format table")
@@ -1006,7 +1006,7 @@ def _print_clean_summary(
     else:
         print(f"  dexsect inspect {ws_ref} --report")
         print(f"  cat {ws_short}/09_Reports/UNPACK_MAP.txt")
-    print(f"{c.CYAN}{c.BOLD}================================================================{c.RESET}")
+    print(f"{c.CRIMSON}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{c.RESET}")
 
 
 def _main_impl(argv: Optional[List[str]] = None) -> int:
@@ -1117,18 +1117,22 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
 
         cfg = RunConfig(target_path=target, output_dir=output_dir, quiet=args.quiet, no_color=args.no_color, tools=tools, user_prefs=prefs)
         ui = TerminalDashboard(version=__version__, quiet=args.quiet, no_color=args.no_color)
-        ctx = PipelineContext(cfg=cfg, state=state, ui=ui)
-        only_set = {x.strip().lower() for x in args.only.split(",") if x.strip()}
-        skip_set = {x.strip().lower() for x in args.skip.split(",") if x.strip()}
-        r_paths = [Path(x.strip()).expanduser().resolve() for x in getattr(args, "rules", "").split(",") if x.strip()]
-        ins_res = InspectPlugin().execute(
-            ctx, profile=args.profile, only_filters=only_set, skip_filters=skip_set,
-            unit_filter=args.unit, rule_paths=r_paths,
-        )
-
+        ui.set_pipeline_stages(["inspect", "report"] if args.report else ["inspect"])
+        ui.start()
         rpt_res = None
-        if args.report:
-            rpt_res = ReportPlugin().execute(ctx, formats=["all"], lang=args.lang)
+        try:
+            ctx = PipelineContext(cfg=cfg, state=state, ui=ui)
+            only_set = {x.strip().lower() for x in args.only.split(",") if x.strip()}
+            skip_set = {x.strip().lower() for x in args.skip.split(",") if x.strip()}
+            r_paths = [Path(x.strip()).expanduser().resolve() for x in getattr(args, "rules", "").split(",") if x.strip()]
+            ins_res = InspectPlugin().execute(
+                ctx, profile=args.profile, only_filters=only_set, skip_filters=skip_set,
+                unit_filter=args.unit, rule_paths=r_paths,
+            )
+            if args.report:
+                rpt_res = ReportPlugin().execute(ctx, formats=["all"], lang=args.lang)
+        finally:
+            ui.stop()
 
         if not args.quiet:
             _print_clean_summary(state, unpack_results, ins_res, rpt_res, time.time() - t0, args.no_color)
@@ -1201,18 +1205,30 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
         return 1
 
     t0 = time.time()
-    rc, state, results = PipelineEngine(build_default_registry()).execute(cfg, phases_to_run)
-
     run_inspect = getattr(args, "inspect", False) or getattr(args, "report", False)
+    run_report = getattr(args, "report", False)
+    extra_stages = []
+    if run_inspect:
+        extra_stages.append("inspect")
+    if run_report:
+        extra_stages.append("report")
+
+    shared_ui = TerminalDashboard(version=__version__, quiet=cfg.quiet, no_color=cfg.no_color)
+    shared_ui.start()
     ins_res = None
     rpt_res = None
-    if rc == 0 and run_inspect:
-        ui = TerminalDashboard(version=__version__, quiet=cfg.quiet, no_color=cfg.no_color)
-        ctx = PipelineContext(cfg=cfg, state=state, ui=ui)
-        r_paths = [Path(x.strip()).expanduser().resolve() for x in getattr(args, "rules", "").split(",") if x.strip()]
-        ins_res = InspectPlugin().execute(ctx, profile=getattr(args, "profile", "standard"), rule_paths=r_paths)
-        if getattr(args, "report", False):
-            rpt_res = ReportPlugin().execute(ctx, formats=["all"], lang=getattr(args, "lang", "en"))
+    try:
+        rc, state, results = PipelineEngine(build_default_registry()).execute(
+            cfg, phases_to_run, extra_stages=extra_stages, shared_ui=shared_ui
+        )
+        if rc == 0 and run_inspect:
+            ctx = PipelineContext(cfg=cfg, state=state, ui=shared_ui)
+            r_paths = [Path(x.strip()).expanduser().resolve() for x in getattr(args, "rules", "").split(",") if x.strip()]
+            ins_res = InspectPlugin().execute(ctx, profile=getattr(args, "profile", "standard"), rule_paths=r_paths)
+            if run_report:
+                rpt_res = ReportPlugin().execute(ctx, formats=["all"], lang=getattr(args, "lang", "en"))
+    finally:
+        shared_ui.stop()
 
     if not cfg.quiet:
         _print_clean_summary(state, results, ins_res, rpt_res, time.time() - t0, cfg.no_color)

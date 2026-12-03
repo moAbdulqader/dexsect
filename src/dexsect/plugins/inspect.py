@@ -71,7 +71,7 @@ class InspectPlugin(BaseAnalysisPlugin):
         if owns_ui:
             ui.start()
 
-        ui.begin_phase("INSPECT", f"INSPECT ({profile.upper()})", "Catalog-Engine", metric_label="Findings")
+        ui.begin_phase("INSPECT", f"INSPECT ({profile.upper()})", "Catalog-Engine", metric_label="Findings", stage_key="inspect")
         ui.set_meta(
             input=ctx.cfg.target_path.name,
             type=ctx.state.data.get("input_kind") or "WORKSPACE",
@@ -145,6 +145,7 @@ class InspectPlugin(BaseAnalysisPlugin):
                 "updated_at": payload["generated_at"],
             }
             ctx.state.save()
+            ui.finish_stage("inspect", "COMPLETED", payload["duration_sec"])
             ui.push_event("OK", f"Inspection completed in {payload['duration_sec']}s")
             ui.render()
             return payload
