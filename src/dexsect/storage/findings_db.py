@@ -3,16 +3,18 @@ import io
 import json
 import re
 import sqlite3
-
-CTRL_BYTES_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffd]')
-
-def _clean_db_text(val: Any) -> str:
-    if val is None:
-        return ''
-    return CTRL_BYTES_RE.sub('', str(val))
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
+
+
+CTRL_BYTES_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffd]")
+
+
+def _clean_db_text(val: Any) -> str:
+    if val is None:
+        return ""
+    return CTRL_BYTES_RE.sub("", str(val))
 
 
 @dataclass
@@ -69,6 +71,7 @@ class FindingsDB:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_findings_dom ON findings(domain);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_findings_unit ON findings(unit_id);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_findings_layer ON findings(layer);")
+
         cols_info = {r[1] for r in cur.execute("PRAGMA table_info(findings);").fetchall()}
         if "scope" not in cols_info:
             cur.execute("ALTER TABLE findings ADD COLUMN scope TEXT DEFAULT 'app';")
@@ -97,12 +100,14 @@ class FindingsDB:
                 );
                 """
             )
-            cur.execute("""
+            cur.execute(
+                """
                 CREATE VIRTUAL TABLE IF NOT EXISTS strings_fts USING fts5(
                     unit_id, layer, file_path, value,
                     content='strings_index', content_rowid='id'
                 );
-            """)
+                """
+            )
             self.has_fts5 = True
         except sqlite3.OperationalError:
             self.has_fts5 = False
@@ -174,13 +179,13 @@ class FindingsDB:
         return len(rows)
 
     def insert_strings(self, rows: Iterable[tuple]) -> int:
-        batch = list(rows)
+        batch = [(u, ly, fp, ln, _clean_db_text(v)) for (u, ly, fp, ln, v) in rows]
         if not batch:
             return 0
         cur = self.conn.cursor()
         cur.executemany(
             "INSERT INTO strings_index (unit_id, layer, file_path, line_no, value) VALUES (?, ?, ?, ?, ?);",
-            [(u, ly, fp, ln, _clean_db_text(v)) for (u, ly, fp, ln, v) in batch],
+            batch,
         )
         self.conn.commit()
         return len(batch)
@@ -247,7 +252,8 @@ class FindingsDB:
         where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         sql = f"""
             SELECT f.id, f.catalog_id, f.domain, f.subdomain, f.unit_id, f.layer,
-                   f.title, f.value, f.file_path, f.line_no, f.class_name, f.method_name, COALESCE(f.scope, 'app') AS scope, f.extra_json
+                   f.title, f.value, f.file_path, f.line_no, f.class_name, f.method_name,
+                   COALESCE(f.scope, 'app') AS scope, f.extra_json
             FROM findings f
             {where_sql}
             ORDER BY f.catalog_id, f.unit_id, f.id
