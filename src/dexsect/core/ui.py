@@ -70,12 +70,15 @@ class TerminalDashboard:
         self.quiet = quiet
         self.is_tty = (not quiet) and sys.stdout.isatty() and not os.environ.get("NO_COLOR")
         self.c = BrandColors(enabled=self.is_tty and not no_color)
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.started = False
         self.pipeline_start = time.time()
         self.phase_start = time.time()
         self.task_start = time.time()
         self.spin_idx = 0
+        self._last_render_ts = 0.0
+        self._stop_event = threading.Event()
+        self._ticker_thread: Optional[threading.Thread] = None
 
         self.stage_order: List[str] = []
         self.stage_states: Dict[str, Dict[str, str]] = {}
@@ -114,16 +117,28 @@ class TerminalDashboard:
         self.events: Deque[str] = deque(maxlen=6)
         atexit.register(self.stop)
 
+    def _ticker_loop(self) -> None:
+        while not self._stop_event.wait(0.25):
+            if self.started and self.is_tty:
+                self.render(force=True)
+
     def start(self) -> None:
         if self.started or self.quiet:
             return
         self.pipeline_start = time.time()
         self.started = True
+        self._stop_event.clear()
         if self.is_tty:
             sys.stdout.write("\033[?1049h\033[?25l\033[2J\033[H")
             sys.stdout.flush()
+            self._ticker_thread = threading.Thread(target=self._ticker_loop, daemon=True)
+            self._ticker_thread.start()
 
     def stop(self) -> None:
+        self._stop_event.set()
+        if self._ticker_thread and threading.current_thread() is not self._ticker_thread:
+            self._ticker_thread.join(timeout=0.5)
+        self._ticker_thread = None
         if self.is_tty and self.started:
             sys.stdout.write("\033[?25h\033[?1049l")
             sys.stdout.flush()
@@ -141,6 +156,7 @@ class TerminalDashboard:
                 "status": status.upper(),
                 "elapsed": f"{int(duration_sec)}s" if duration_sec >= 1 else "<1s",
             }
+        self.render(force=True)
 
     def begin_phase(
         self,
@@ -176,6 +192,8 @@ class TerminalDashboard:
 
         if not self.is_tty and not self.quiet:
             print(f"\n=== [{phase_idx}] {phase_name} ===", flush=True)
+        else:
+            self.render(force=True)
 
     def set_meta(self, **kwargs: str) -> None:
         with self.lock:
@@ -274,7 +292,6 @@ class TerminalDashboard:
             flow = f"  {c.CRIMSON}›{c.RESET}  ".join(items)
             return [f"  {c.MUTED}{'Pipeline':<10}{c.RESET}{flow}"]
 
-        # Clean multi-row grid (2 or 3 stages per row) on mobile/compact screens
         cols_per_row = 3 if max_w >= 54 else 2
         col_w = max(14, (max_w - 14) // cols_per_row)
         rows: List[str] = []
@@ -291,10 +308,15 @@ class TerminalDashboard:
             rows.append(prefix + "".join(padded))
         return rows
 
-    def render(self) -> None:
+    def render(self, force: bool = False) -> None:
         if not self.is_tty or self.quiet:
             return
         with self.lock:
+            now_mono = time.monotonic()
+            if not force and (now_mono - self._last_render_ts) < 0.12:
+                return
+            self._last_render_ts = now_mono
+
             term = shutil.get_terminal_size((80, 24))
             cols = max(40, term.columns)
             rows = max(16, term.lines)

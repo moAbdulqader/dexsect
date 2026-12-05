@@ -1,0 +1,41 @@
+{
+  "pack_name": "Built-in Crypto Audit",
+  "version": "1.0",
+  "rules": [
+    {
+      "id": "CUSTOM-CRYPTO-001",
+      "title": "Weak Cipher or ECB Mode",
+      "domain": "Custom Rules",
+      "subdomain": "Cryptography",
+      "layers": [
+        "java",
+        "smali"
+      ],
+      "regex": "Cipher\\.getInstance\\s*\\(\\s*\"(?:AES(?:/ECB)?|DES|DESede|RC4|ARCFOUR|Blowfish)[^\"]*\"",
+      "case_insensitive": false
+    },
+    {
+      "id": "CUSTOM-CRYPTO-002",
+      "title": "Weak Hash Algorithm (MD5/SHA-1)",
+      "domain": "Custom Rules",
+      "subdomain": "Cryptography",
+      "layers": [
+        "java",
+        "smali"
+      ],
+      "regex": "MessageDigest\\.getInstance\\s*\\(\\s*\"(?:MD5|SHA-?1)\"",
+      "case_insensitive": true
+    },
+    {
+      "id": "CUSTOM-CRYPTO-003",
+      "title": "Predictable Static Byte Key/IV Pattern",
+      "domain": "Custom Rules",
+      "subdomain": "Cryptography",
+      "layers": [
+        "java"
+      ],
+      "regex": "new\\s+(?:SecretKeySpec|IvParameterSpec)\\s*\\(\\s*\"[^\"]{8,}\"\\.getBytes",
+      "case_insensitive": false
+    }
+  ]
+}

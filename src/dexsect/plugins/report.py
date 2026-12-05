@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 
 from ..core.context import PipelineContext
 from ..reporting.analysis_report import generate_analysis_reports
+from ..reporting.sarif_report import generate_sarif_report
 from ..storage.findings_db import FindingsDB
 from .base import BaseAnalysisPlugin
 
@@ -56,6 +57,8 @@ class ReportPlugin(BaseAnalysisPlugin):
         db = FindingsDB(db_path)
         try:
             files = generate_analysis_reports(ctx.state, db, summary_data, target_out, fmts, lang=lang, include_noise=include_noise, full_json=full_json)
+            if 'sarif' in fmts or 'all' in fmts:
+                files['sarif'] = generate_sarif_report(ctx.state, db, target_out / 'ANALYSIS_REPORT.sarif', include_noise=include_noise)
             dur = round(time.time() - t0, 3)
             ui.inc_stat("success")
             ui.inc_stat("done")

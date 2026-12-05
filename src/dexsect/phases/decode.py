@@ -32,6 +32,78 @@ class DecodePhase(BasePhase):
     description = "Extract bundles (.apk/.xapk/.apks/.apkm) and recursively decode with Apktool"
     metric_label = "Files"
 
+    def _index_and_discover(
+        self,
+        unit_id: str,
+        decode_dir: Path,
+        inv_file: Path,
+        out_root: Path,
+        ext_counter: Counter,
+        parent_depth: int,
+        parent_rel: str,
+        do_inv: bool,
+        do_embedded: bool,
+        ui,
+    ) -> Tuple[int, int, List[_DecodeJob]]:
+        count = 0
+        total_bytes = 0
+        rows: List[str] = []
+        found_apks: List[Path] = []
+        stack = [decode_dir]
+
+        while stack:
+            cur = stack.pop()
+            try:
+                with os.scandir(cur) as it:
+                    for entry in it:
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                stack.append(Path(entry.path))
+                            elif entry.is_file(follow_symlinks=False):
+                                p = Path(entry.path)
+                                if do_embedded and entry.name.lower().endswith(".apk"):
+                                    found_apks.append(p)
+                                size = entry.stat(follow_symlinks=False).st_size
+                                count += 1
+                                total_bytes += size
+                                if do_inv:
+                                    ext = p.suffix.lower().lstrip(".") or "[none]"
+                                    rel = p.relative_to(out_root).as_posix()
+                                    rows.append(f"{unit_id}\t{rel}\t{size}\t{ext}\n")
+                                    ext_counter[ext] += 1
+                                    if len(rows) >= 2000:
+                                        with inv_file.open("a", encoding="utf-8") as f:
+                                            f.writelines(rows)
+                                        rows.clear()
+                                        ui.set_active(step=f"INVENTORY ({count:,} files)")
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+
+        if do_inv and rows:
+            with inv_file.open("a", encoding="utf-8") as f:
+                f.writelines(rows)
+
+        jobs: List[_DecodeJob] = []
+        for apk_f in sorted(found_apks):
+            h = compute_sha256(apk_f)
+            slug = safe_slug(apk_f.stem)
+            rel = f"03_Embedded_APKs/{parent_rel}/{slug}_{h[:8]}"
+            t_root = out_root / rel
+            jobs.append(
+                _DecodeJob(
+                    apk_path=apk_f,
+                    role="EMBEDDED",
+                    depth=parent_depth + 1,
+                    task_root=t_root,
+                    decode_dir=t_root / "decoded",
+                    rel_label=rel,
+                    display_name=apk_f.stem,
+                )
+            )
+        return count, total_bytes, jobs
+
     def _index_files(self, unit_id: str, decode_dir: Path, inv_file: Path, out_root: Path, ext_counter: Counter) -> Tuple[int, int]:
         count = 0
         total_bytes = 0
@@ -364,14 +436,14 @@ class DecodePhase(BasePhase):
                 unit.phase_status["decode"] = "PARTIAL_NORES" if res_fallback_used else "SUCCESS"
                 ui.push_event("OK", f"Decoded [{unit_id}] {job.display_name}")
 
-                f_cnt = b_tot = 0
-                if not skip_inv and not inv_marker.exists():
-                    ui.set_active(step="INVENTORY")
-                    ui.render()
-                    f_cnt, b_tot = self._index_files(unit_id, job.decode_dir, file_inv, out, ext_counter)
+                do_inv = (not skip_inv) and (not inv_marker.exists())
+                ui.set_active(step="INVENTORY & SCAN")
+                f_cnt, b_tot, emb = self._index_and_discover(
+                    unit_id, job.decode_dir, file_inv, out, ext_counter,
+                    job.depth, job.rel_label, do_inv=do_inv, do_embedded=(not skip_embedded), ui=ui,
+                )
+                if do_inv:
                     inv_marker.touch()
-                else:
-                    f_cnt, b_tot = count_tree(job.decode_dir)
 
                 unit.metrics["files_count"] = f_cnt
                 unit.metrics["bytes_total"] = b_tot
@@ -384,14 +456,10 @@ class DecodePhase(BasePhase):
                         f"{apk_hash}\tSUCCESS\t{job.apk_path}\t{job.decode_dir}\n"
                     )
 
-                if not skip_embedded:
-                    ui.set_active(step="SCAN_EMBEDDED")
-                    ui.render()
-                    emb = self._discover_embedded(job.decode_dir, job.depth, job.rel_label, out)
-                    if emb:
-                        queue.extend(emb)
-                        ui.inc_stat("total", len(emb))
-                        ui.push_event("FOUND", f"Queued {len(emb)} embedded APK(s)")
+                if emb:
+                    queue.extend(emb)
+                    ui.inc_stat("total", len(emb))
+                    ui.push_event("FOUND", f"Queued {len(emb)} embedded APK(s)")
             else:
                 failed += 1
                 ui.inc_stat("failed")

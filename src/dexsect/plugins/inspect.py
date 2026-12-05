@@ -1,3 +1,4 @@
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -46,6 +47,7 @@ class InspectPlugin(BaseAnalysisPlugin):
         skip_filters: Optional[Set[str]] = None,
         unit_filter: Optional[str] = None,
         rule_paths: Optional[List[Path]] = None,
+        deterministic: bool = False,
     ) -> Dict[str, Any]:
         t0 = time.time()
         analysis_dir = ctx.state.root / "10_Analysis"
@@ -127,8 +129,22 @@ class InspectPlugin(BaseAnalysisPlugin):
             ui.render()
             db.rebuild_fts()
 
+            hash_obj = hashlib.sha256()
+            hash_basis = {
+                "dexsect_version": ctx.state.data.get("dexsect_version", ""),
+                "profile": profile,
+                "only": sorted(only_set),
+                "skip": sorted(skip_set),
+                "unit_hashes": sorted(u.sha256 for u in units),
+                "rules_count": len(load_rule_packs(rule_paths or [])),
+            }
+            hash_obj.update(json.dumps(hash_basis, sort_keys=True).encode("utf-8"))
+            analysis_hash = hash_obj.hexdigest()
+
             payload = {
                 "profile": profile,
+                "deterministic": deterministic,
+                "analysis_hash": analysis_hash,
                 "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "duration_sec": round(time.time() - t0, 3),
                 "workspace_root": str(ctx.state.root),
@@ -142,6 +158,7 @@ class InspectPlugin(BaseAnalysisPlugin):
                 "summary_file": str(summary_path),
                 "db_file": str(db_path),
                 "profile": profile,
+                "analysis_hash": analysis_hash,
                 "updated_at": payload["generated_at"],
             }
             ctx.state.save()

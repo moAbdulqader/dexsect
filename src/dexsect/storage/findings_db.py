@@ -17,6 +17,29 @@ def _clean_db_text(val: Any) -> str:
     return CTRL_BYTES_RE.sub("", str(val))
 
 
+
+_CATALOG_REL_CACHE: Optional[Dict[str, str]] = None
+
+
+def _get_catalog_reliability(cid: str) -> str:
+    global _CATALOG_REL_CACHE
+    if _CATALOG_REL_CACHE is None:
+        _CATALOG_REL_CACHE = {}
+        cat_p = Path(__file__).resolve().parent.parent / "catalog" / "EXTRACTION_CATALOG.json"
+        if cat_p.is_file():
+            try:
+                data = json.loads(cat_p.read_text(encoding="utf-8"))
+                _CATALOG_REL_CACHE = {
+                    it["id"]: it.get("reliability", "high")
+                    for it in data.get("items", [])
+                }
+            except Exception:
+                _CATALOG_REL_CACHE = {}
+    if cid.startswith("CUSTOM-"):
+        return "medium"
+    return _CATALOG_REL_CACHE.get(cid, "high")
+
+
 @dataclass
 class FindingItem:
     catalog_id: str
@@ -31,6 +54,7 @@ class FindingItem:
     class_name: str = ""
     method_name: str = ""
     scope: str = "app"
+    confidence: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -63,6 +87,7 @@ class FindingsDB:
                 class_name TEXT,
                 method_name TEXT,
                 scope TEXT DEFAULT 'app',
+                confidence TEXT DEFAULT 'high',
                 extra_json TEXT DEFAULT '{}'
             );
             """
@@ -75,7 +100,10 @@ class FindingsDB:
         cols_info = {r[1] for r in cur.execute("PRAGMA table_info(findings);").fetchall()}
         if "scope" not in cols_info:
             cur.execute("ALTER TABLE findings ADD COLUMN scope TEXT DEFAULT 'app';")
+        if "confidence" not in cols_info:
+            cur.execute("ALTER TABLE findings ADD COLUMN confidence TEXT DEFAULT 'high';")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_findings_scope ON findings(scope);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_findings_conf ON findings(confidence);")
 
         cur.execute(
             """
@@ -157,6 +185,7 @@ class FindingsDB:
                 it.class_name,
                 it.method_name,
                 it.scope or "app",
+                (it.confidence or ("low" if it.scope == "boilerplate" else _get_catalog_reliability(it.catalog_id))),
                 json.dumps(it.extra, ensure_ascii=False) if it.extra else "{}",
             )
             for it in items
@@ -168,8 +197,8 @@ class FindingsDB:
             """
             INSERT INTO findings (
                 catalog_id, domain, subdomain, unit_id, layer, title, value,
-                file_path, line_no, class_name, method_name, scope, extra_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                file_path, line_no, class_name, method_name, scope, confidence, extra_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             """,
             rows,
         )
@@ -197,6 +226,7 @@ class FindingsDB:
         unit_ids: Optional[Sequence[str]] = None,
         layers: Optional[Sequence[str]] = None,
         scopes: Optional[Sequence[str]] = None,
+        confidences: Optional[Sequence[str]] = None,
         text_query: Optional[str] = None,
         regex_pattern: Optional[str] = None,
         limit: Optional[int] = None,
@@ -238,6 +268,11 @@ class FindingsDB:
             clauses.append(f"LOWER(COALESCE(f.scope, 'app')) IN ({ph})")
             params.extend([sc.lower() for sc in scopes])
 
+        if confidences:
+            ph = ",".join("?" for _ in confidences)
+            clauses.append(f"LOWER(COALESCE(f.confidence, 'high')) IN ({ph})")
+            params.extend([cf.lower() for cf in confidences])
+
         if text_query:
             if self.has_fts5 and not any(ch in text_query for ch in ('"', "*", ":", "-", ".", "/", "@")):
                 clauses.append("f.id IN (SELECT rowid FROM findings_fts WHERE findings_fts MATCH ?)")
@@ -253,7 +288,7 @@ class FindingsDB:
         sql = f"""
             SELECT f.id, f.catalog_id, f.domain, f.subdomain, f.unit_id, f.layer,
                    f.title, f.value, f.file_path, f.line_no, f.class_name, f.method_name,
-                   COALESCE(f.scope, 'app') AS scope, f.extra_json
+                   COALESCE(f.scope, 'app') AS scope, COALESCE(f.confidence, 'high') AS confidence, f.extra_json
             FROM findings f
             {where_sql}
             ORDER BY f.catalog_id, f.unit_id, f.id
@@ -390,7 +425,7 @@ def format_findings_output(rows: List[Dict[str, Any]], fmt: str) -> str:
     if fmt in ("csv", "tsv"):
         delim = "\t" if fmt == "tsv" else ","
         buf = io.StringIO()
-        cols = ["catalog_id", "domain", "unit_id", "layer", "scope", "title", "value", "file_path", "line_no", "class_name", "method_name"]
+        cols = ["catalog_id", "domain", "unit_id", "layer", "scope", "confidence", "title", "value", "file_path", "line_no", "class_name", "method_name"]
         writer = csv.DictWriter(buf, fieldnames=cols, delimiter=delim, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)

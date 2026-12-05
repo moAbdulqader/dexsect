@@ -36,6 +36,7 @@ class RunConfig:
     resume: bool = False
     deobf: bool = False
     jadx_with_res: bool = False
+    jadx_args: List[str] = field(default_factory=list)
     all_so: bool = False
     quiet: bool = False
     no_color: bool = False

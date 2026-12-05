@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shutil
@@ -14,6 +15,10 @@ from .base import BasePhase, PhaseResult
 
 
 ROOT_DEX_RE = re.compile(r"^classes(\d*)\.dex$", re.IGNORECASE)
+JADX_ERR_RE = re.compile(
+    r"^(?:ERROR|WARN)\s+-\s+(?:Method load error|Code restructure failed|failed to decompile).*?:\s*(.+)$",
+    re.IGNORECASE,
+)
 
 
 def _natural_dex_key(name: str) -> Tuple[int, int, str]:
@@ -68,6 +73,27 @@ def _count_source_files(java_out: Path) -> Tuple[int, int]:
     return count, total_bytes
 
 
+def _extract_jadx_log_failures(log_files: List[Path], out_json: Path) -> List[str]:
+    failures: List[str] = []
+    seen = set()
+    for lf in log_files:
+        if not lf.is_file():
+            continue
+        try:
+            for ln in lf.read_text(encoding="utf-8", errors="ignore").splitlines():
+                m = JADX_ERR_RE.match(ln.strip())
+                if m:
+                    item = m.group(1).strip()
+                    if item not in seen:
+                        seen.add(item)
+                        failures.append(item)
+        except OSError:
+            continue
+    if failures:
+        out_json.write_text(json.dumps(failures[:2000], indent=2), encoding="utf-8")
+    return failures
+
+
 class DecompilePhase(BasePhase):
     name = "decompile"
     description = "Decompile DEX bytecode (.apk or standalone .dex) to Java/Kotlin via JADX"
@@ -104,6 +130,8 @@ class DecompilePhase(BasePhase):
                     cmd = [jadx_bin, "-d", str(java_out), "-j", "1", "--show-bad-code", "--no-res"]
                     if ctx.cfg.deobf:
                         cmd.append("--deobf")
+                    if ctx.cfg.jadx_args:
+                        cmd.extend(ctx.cfg.jadx_args)
                     cmd.append(str(dex_file))
 
                     tlog = ctx.state.task_log_dir / f"decompile_{unit_id}_{safe_slug(unit_name)}_dex{idx:02d}_{dex_slug}.log"
@@ -158,9 +186,12 @@ class DecompilePhase(BasePhase):
                     tlog = ctx.state.task_log_dir / f"decompile_{unit_id}_embdex_{idx:02d}_{slug}.log"
                     ctx.ui.set_active(step=f"EMBED_DEX {idx}/{len(embedded_dex)}")
                     ctx.ui.render()
+                    cmd = [jadx_bin, "-d", str(dest), "-j", "1", "--show-bad-code", "--no-res"]
+                    if ctx.cfg.jadx_args:
+                        cmd.extend(ctx.cfg.jadx_args)
+                    cmd.append(str(dex_file))
                     runner.run_streamed(
-                        [jadx_bin, "-d", str(dest), "-j", "1", "--show-bad-code", "--no-res", str(dex_file)],
-                        tlog, on_line=ctx.ui.push_stream, on_tick=ctx.ui.render, inject_java_xmx=True,
+                        cmd, tlog, on_line=ctx.ui.push_stream, on_tick=ctx.ui.render, inject_java_xmx=True
                     )
 
     def run(self, ctx: PipelineContext, runner: CommandRunner, phase_idx: str) -> PhaseResult:
@@ -179,7 +210,7 @@ class DecompilePhase(BasePhase):
         java_root.mkdir(parents=True, exist_ok=True)
         units = state.get_units()
 
-        ui.begin_phase(phase_idx, "DECOMPILE (JADX)", jadx.version or "jadx", metric_label="Java")
+        ui.begin_phase(phase_idx, "DECOMPILE (JADX)", jadx.version or "jadx", metric_label="Java", stage_key="decompile")
         ui.set_meta(jobs=str(cfg.jadx_jobs))
         ui.update_stats(total=len(units))
         ui.push_event("INFO", f"Loaded {len(units)} unit(s) for JADX")
@@ -270,6 +301,8 @@ class DecompilePhase(BasePhase):
                 cmd.append("--no-res")
             if cfg.deobf:
                 cmd.append("--deobf")
+            if cfg.jadx_args:
+                cmd.extend(cfg.jadx_args)
             cmd.append(str(src))
 
             task_log = state.task_log_dir / f"decompile_{unit.unit_id}_{safe_slug(unit.name)}.log"
@@ -318,6 +351,10 @@ class DecompilePhase(BasePhase):
             unit.metrics["embedded_dex_count"] = len(embedded_dex)
             unit.metrics["java_files"] = j_cnt
             unit.metrics["java_bytes"] = j_bytes
+
+            unit_jadx_logs = sorted(state.task_log_dir.glob(f"decompile_{unit.unit_id}_*.log"))
+            j_errs = _extract_jadx_log_failures(unit_jadx_logs, java_out / "jadx_failed_items.json")
+            unit.metrics["jadx_method_warnings"] = len(j_errs)
 
             if rc == 0 or j_cnt > 0:
                 marker.touch()

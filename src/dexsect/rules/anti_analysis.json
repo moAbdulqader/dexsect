@@ -1,0 +1,45 @@
+{
+  "pack_name": "Built-in Anti-Analysis & Tamper Signals",
+  "version": "1.0",
+  "rules": [
+    {
+      "id": "CUSTOM-ANTI-001",
+      "title": "Frida Gadget / Port / Gum Indicator",
+      "domain": "Custom Rules",
+      "subdomain": "Anti-Analysis",
+      "layers": [
+        "java",
+        "smali",
+        "native",
+        "assets"
+      ],
+      "regex": "(?:frida-gadget|frida-agent|re\\.frida\\.server|27042|LIBFRIDA)",
+      "case_insensitive": true
+    },
+    {
+      "id": "CUSTOM-ANTI-002",
+      "title": "Magisk / KernelSU / Zygisk Indicator",
+      "domain": "Custom Rules",
+      "subdomain": "Anti-Analysis",
+      "layers": [
+        "java",
+        "smali",
+        "native"
+      ],
+      "regex": "(?:/sbin/magisk|/data/adb/magisk|kernelsu|zygisk|com\\.topjohnwu\\.magisk)",
+      "case_insensitive": true
+    },
+    {
+      "id": "CUSTOM-ANTI-003",
+      "title": "TracerPid / ptrace Inspection",
+      "domain": "Custom Rules",
+      "subdomain": "Anti-Analysis",
+      "layers": [
+        "java",
+        "native"
+      ],
+      "regex": "(?:/proc/self/status|TracerPid|ptrace\\s*\\()",
+      "case_insensitive": false
+    }
+  ]
+}

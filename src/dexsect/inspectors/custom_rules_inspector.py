@@ -16,6 +16,28 @@ TEXT_EXTS = {".java", ".kt", ".smali", ".xml", ".json", ".js", ".mjs", ".html", 
 MAX_RULE_FILE_BYTES = 15 * 1024 * 1024
 
 
+def resolve_rule_tokens(raw_tokens: List[str]) -> List[Path]:
+    builtin_dir = Path(__file__).resolve().parent.parent / "rules"
+    resolved: List[Path] = []
+    for tok in raw_tokens:
+        t = tok.strip()
+        if not t:
+            continue
+        if t.lower() == "builtin":
+            if builtin_dir.is_dir():
+                resolved.extend(sorted(builtin_dir.glob("*.json")))
+        elif t.lower().startswith("builtin:"):
+            name = t.split(":", 1)[1].strip()
+            if not name.endswith(".json"):
+                name += ".json"
+            cand = builtin_dir / name
+            if cand.is_file():
+                resolved.append(cand)
+        else:
+            resolved.append(Path(t).expanduser().resolve())
+    return resolved
+
+
 def load_rule_packs(extra_paths: List[Path]) -> List[Dict[str, Any]]:
     rule_files: List[Path] = []
     user_rules_dir = get_config_dir() / "rules"

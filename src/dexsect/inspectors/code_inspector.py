@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import time
@@ -14,6 +15,15 @@ PKG_RE = re.compile(r"^\s*package\s+([a-zA-Z0-9_.]+)\s*;")
 TYPE_DECL_RE = re.compile(r"\b(?:public|private|protected|abstract|final|static|\s)*(class|interface|enum|@interface)\s+([A-Za-z0-9_$]+)")
 NATIVE_METHOD_RE = re.compile(r"\bnative\s+[\w.<>\[\],\s]+\s+([A-Za-z0-9_$]+)\s*\([^)]*\)")
 PERM_STR_RE = re.compile(r'"((?:android\.permission|[a-z0-9_]+\.permission)\.[A-Z0-9_]+)"')
+JADX_INLINE_WARN_RE = re.compile(r"/\*\s*JADX\s+(?:WARN|ERROR):\s*(.+?)\*/")
+SMALI_API_FALLBACK_RE = re.compile(
+    r"(Ldalvik/system/(?:DexClassLoader|PathClassLoader|InMemoryDexClassLoader)|"
+    r"Ljava/lang/Runtime;->exec|"
+    r"Ljavax/crypto/Cipher;->getInstance|"
+    r"Ljava/security/MessageDigest;->getInstance|"
+    r"Ljavax/net/ssl/(?:X509TrustManager|HostnameVerifier)|"
+    r"Ljava/lang/System;->load(?:Library)?)"
+)
 
 CODE_PREFILTER_RE = re.compile(
     r"(?:Intent|Extra|PendingIntent|OkHttpClient|Retrofit|HttpURLConnection|HttpsURLConnection|"
@@ -40,7 +50,7 @@ CODE_RULES: List[Tuple[str, str, str, str, re.Pattern, str]] = [
     ("REF-004", "Code Intelligence", "Sensitive APIs", "Storage/DB API", re.compile(r"\b(?:getSharedPreferences|openOrCreateDatabase|SQLiteDatabase|ContentResolver)\b"), "deep"),
     ("REF-005", "Code Intelligence", "Sensitive APIs", "Hardware/Sensor", re.compile(r"\b(?:LocationManager|CameraManager|AudioRecord|BluetoothAdapter|ClipboardManager|AccessibilityService)\b"), "standard"),
     ("REF-006", "Code Intelligence", "Sensitive APIs", "PkgMgr/IPC", re.compile(r"\b(?:getInstalledPackages|getInstalledApplications|queryIntentActivities)\b"), "deep"),
-    ("SEC-003", "Security Indicators", "TLS", "TrustManager/Verifier", re.compile(r"(?:implements\s+[^{]*\b(?:X509TrustManager|HostnameVerifier)\b|new\s+(?:X509TrustManager|HostnameVerifier)\s*\(|\.(?:setHostnameVerifier|setDefaultHostnameVerifier|setSSLSocketFactory)\s*\(|public\s+(?:boolean\s+verify|void\s+checkServerTrusted)\s*\(|ALLOW_ALL_HOSTNAME_VERIFIER|SSLContext\.getInstance\s*\(\s*\"(?:SSL|SSLv3|TLSv1|TLSv1\.1)\")"), "standard"),
+    ("SEC-003", "Security Indicators", "TLS", "TrustManager/Verifier", re.compile(r'(?:implements\s+[^{]*\b(?:X509TrustManager|HostnameVerifier)\b|new\s+(?:X509TrustManager|HostnameVerifier)\s*\(|\.(?:setHostnameVerifier|setDefaultHostnameVerifier|setSSLSocketFactory)\s*\(|public\s+(?:boolean\s+verify|void\s+checkServerTrusted)\s*\(|ALLOW_ALL_HOSTNAME_VERIFIER|SSLContext\.getInstance\s*\(\s*"(?:SSL|SSLv3|TLSv1|TLSv1\.1)")'), "standard"),
     ("SEC-004", "Security Indicators", "WebView", "WebView Security", re.compile(r"\b(?:setJavaScriptEnabled|setAllowFileAccess|setAllowUniversalAccessFromFileURLs|setWebContentsDebuggingEnabled)\s*\([^)]*\)"), "standard"),
     ("SEC-005", "Security Indicators", "Crypto", "Crypto API", re.compile(r"\b(?:Cipher\.getInstance|MessageDigest\.getInstance|SecretKeySpec|IvParameterSpec|KeyStore\.getInstance)\s*\(([^)]*)\)"), "standard"),
     ("SEC-006", "Security Indicators", "Hardening", "Anti-Analysis/Root", re.compile(r"(?:/system/bin/su|/system/xbin/su|com\.noshufou\.android\.su|de\.robv\.android\.xposed|frida-server|isDebuggerConnected|RootBeer|ro\.kernel\.qemu)"), "standard"),
@@ -50,10 +60,10 @@ CODE_RULES: List[Tuple[str, str, str, str, re.Pattern, str]] = [
 
 class CodeInspector(BaseInspector):
     name = "code"
-    description = "Analyze decompiled Java/Kotlin, Kotlin metadata, JADX recovery gap, scope & shared line scan"
+    description = "Analyze decompiled Java/Kotlin, JADX recovery gap, Smali fallback, scope & shared line scan"
     domains = ["Code Intelligence", "Permissions", "Intents & Deep Links", "Network & URLs", "Security Indicators"]
     catalog_ids = [
-        "COD-001", "COD-002", "COD-003", "COD-GAP-001", "KOT-001",
+        "COD-001", "COD-002", "COD-003", "COD-GAP-001", "COD-GAP-002", "KOT-001",
         "PER-010", "PER-011", "INT-005", "INT-006", "INT-007",
         "NAPI-001", "NAPI-002", "NAPI-003",
         "REF-001", "REF-002", "REF-003", "REF-004", "REF-005", "REF-006",
@@ -71,19 +81,16 @@ class CodeInspector(BaseInspector):
         findings: List[FindingItem] = []
         summary: Dict[str, Any] = {}
 
-        # Load App package names and declared permissions from Manifest findings
-        app_pkgs: Dict[str, str] = {}
-        for r in db.query_findings(catalog_ids=["APP-001"]):
-            app_pkgs[r["unit_id"]] = r["value"]
-
+        app_pkgs: Dict[str, str] = {
+            r["unit_id"]: r["value"] for r in db.query_findings(catalog_ids=["APP-001"])
+        }
         manifest_perms: Dict[str, Set[str]] = {}
         for r in db.query_findings(catalog_ids=["PER-001", "PER-006"]):
             manifest_perms.setdefault(r["unit_id"], set()).add(r["value"])
 
-        # Shared single-pass scanner buffers for Java files (avoids reading 58k files twice!)
         also_scan_text = ctx.runtime_cache.get("run_scanner_with_code", True)
         text_strings_rows: List[tuple] = []
-        seen_domains: Dict[str, Set[str]] = {}
+        seen_domains: Dict[str, Dict[str, str]] = {}
         seen_text_vals: Set[Tuple[str, str, str, str]] = set()
         java_scanned_units: Set[str] = set()
 
@@ -140,7 +147,6 @@ class CodeInspector(BaseInspector):
                         total_lines += len(lines)
                         pkg_name = ""
 
-                        # Run shared network/secret/string scanner on the same in-memory lines!
                         if also_scan_text:
                             scan_text_lines(
                                 unit.unit_id, "java", str(fp), lines, profile, scope,
@@ -172,6 +178,16 @@ class CodeInspector(BaseInspector):
                                 if "@Metadata(" in line:
                                     kotlin_meta_hits += 1
 
+                            if "JADX " in line:
+                                jwm = JADX_INLINE_WARN_RE.search(line)
+                                if jwm:
+                                    findings.append(FindingItem(
+                                        catalog_id="COD-GAP-002", domain="Code Intelligence", subdomain="Recovery",
+                                        unit_id=unit.unit_id, layer="java", title="JADX Method Warning/Error",
+                                        value=jwm.group(1).strip()[:240], file_path=str(fp), line_no=ln_no,
+                                        class_name=primary_cls, scope=scope,
+                                    ))
+
                             if "native " in line:
                                 nm = NATIVE_METHOD_RE.search(line)
                                 if nm:
@@ -193,7 +209,6 @@ class CodeInspector(BaseInspector):
                                     ))
 
                             if not line.lstrip().startswith(("import ", "package ")) and CODE_PREFILTER_RE.search(line):
-                                # 3-line lookahead join if call parentheses span multiple lines
                                 target_expr = line
                                 if line.count("(") > line.count(")") and idx_l + 1 < num_lines:
                                     target_expr = " ".join(x.strip() for x in lines[idx_l : min(num_lines, idx_l + 4)])
@@ -202,7 +217,6 @@ class CodeInspector(BaseInspector):
                                         continue
                                     if profile == "fast" and min_prof != "fast":
                                         continue
-                                    # NEVER starve primary app code; cap only third_party SDK noise in standard mode
                                     if scope == "third_party" and profile == "standard":
                                         if third_party_caps.get(cid, 0) >= 350:
                                             continue
@@ -242,6 +256,18 @@ class CodeInspector(BaseInspector):
                     value=cp,
                 ))
 
+            jf_file = java_root / "jadx_failed_items.json" if java_root else None
+            if jf_file and jf_file.is_file():
+                try:
+                    for item_err in json.loads(jf_file.read_text(encoding="utf-8", errors="ignore"))[:200]:
+                        findings.append(FindingItem(
+                            catalog_id="COD-GAP-002", domain="Code Intelligence", subdomain="Recovery",
+                            unit_id=unit.unit_id, layer="java", title="JADX Log Failure",
+                            value=str(item_err)[:240], file_path=str(jf_file),
+                        ))
+                except Exception:
+                    pass
+
             missing_from_jadx: List[str] = []
             if dec and dec.is_dir() and java_rel_classes:
                 for sdir in dec.iterdir():
@@ -256,12 +282,40 @@ class CodeInspector(BaseInspector):
                                 missing_from_jadx.append(rel_s.replace("/", "."))
 
                 if missing_from_jadx:
+                    missing_set = set(missing_from_jadx)
                     for cls in sorted(missing_from_jadx)[:200]:
                         findings.append(FindingItem(
                             catalog_id="COD-GAP-001", domain="Code Intelligence", subdomain="Recovery",
                             unit_id=unit.unit_id, layer="smali", title="Missing from JADX",
                             value=cls, class_name=cls, scope=classify_code_scope(cls, app_pkg),
                         ))
+                    for sdir in dec.iterdir():
+                        if not (sdir.is_dir() and sdir.name.startswith("smali")):
+                            continue
+                        for cls in sorted(missing_set)[:400]:
+                            sm_p = sdir / (cls.replace(".", "/") + ".smali")
+                            if not sm_p.is_file():
+                                continue
+                            try:
+                                sm_lines = sm_p.read_text(encoding="utf-8", errors="ignore").splitlines()
+                            except OSError:
+                                continue
+                            c_scope = classify_code_scope(cls, app_pkg)
+                            if also_scan_text:
+                                scan_text_lines(
+                                    unit.unit_id, "smali", str(sm_p), sm_lines, profile, c_scope,
+                                    findings, text_strings_rows, seen_domains, seen_text_vals, class_name=cls,
+                                )
+                            for sln, sline in enumerate(sm_lines, start=1):
+                                if "invoke-" in sline:
+                                    sm_m = SMALI_API_FALLBACK_RE.search(sline)
+                                    if sm_m:
+                                        findings.append(FindingItem(
+                                            catalog_id="COD-GAP-002", domain="Code Intelligence", subdomain="Recovery",
+                                            unit_id=unit.unit_id, layer="smali", title="Smali Fallback API",
+                                            value=f"{sm_m.group(1)}  |  {sline.strip()[:140]}",
+                                            file_path=str(sm_p), line_no=sln, class_name=cls, scope=c_scope,
+                                        ))
 
             summary[unit.unit_id] = {
                 "packages": len(packages),
