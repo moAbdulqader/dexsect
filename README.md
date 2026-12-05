@@ -9,6 +9,8 @@
 
 [![Version: v4.1.0](https://img.shields.io/badge/version-4.1.0-FF8C24.svg)](https://github.com/moAbdulqader/dexsect)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![PyPI version](https://img.shields.io/pypi/v/dexsect.svg)](https://pypi.org/project/dexsect/)
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/moAbdulqader/dexsect/blob/main/LICENSE)
 [![Catalog: 153 Items](https://img.shields.io/badge/Extraction%20Catalog-153%20Specs%20%7C%2018%20Domains-B83B5E.svg)](https://github.com/moAbdulqader/dexsect/blob/main/docs/EXTRACTION_CATALOG.md)
 [![SARIF 2.1.0](https://img.shields.io/badge/SARIF-2.1.0-FF8C24.svg)](#-multilingual-interactive-reports--sarif-210)
