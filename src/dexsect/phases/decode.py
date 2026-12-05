@@ -323,7 +323,7 @@ class DecodePhase(BasePhase):
                 unit.decode_dir = str(job.decode_dir)
                 unit.manifest_xml = str(manifest_p) if manifest_p.is_file() else ""
                 unit.apktool_yml = str(yml_p) if yml_p.is_file() else ""
-                unit.phase_status["decode"] = "PARTIAL_NORES" if res_fallback_used else "SUCCESS"
+                unit.phase_status["decode"] = "PARTIAL_NORES" if (existing_unit and existing_unit.phase_status.get("decode") == "PARTIAL_NORES") else "SUCCESS"
                 unit.metrics["files_count"] = f_cnt
                 unit.metrics["bytes_total"] = b_tot
                 state.upsert_unit(unit)
