@@ -181,13 +181,20 @@ dexsect/
   ```
 
 ### 2. Install DexSect
-```bash
-git clone https://github.com/moAbdulqader/dexsect.git
-cd dexsect
-pip install --no-build-isolation -e .
-```
-*(For development tools `pytest`, `pytest-cov`, and `ruff`: `pip install --no-build-isolation -e ".[dev]"`.)*
 
+* **From PyPI (Recommended):**
+  ```bash
+  pip install dexsect
+  ```
+
+* **From Source (GitHub):**
+  ```bash
+  git clone https://github.com/moAbdulqader/dexsect.git
+  cd dexsect
+  pip install --no-build-isolation -e .
+  ```
+  *(For development tools `pytest`, `pytest-cov`, and `ruff`: `pip install --no-build-isolation -e ".[dev]"`.)*
+  
 ### 3. Optional External Unpackers
 DexSect includes built-in pure-Python extractors for every supported framework and automatically delegates to external tools when available:
 ```bash
