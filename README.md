@@ -57,14 +57,14 @@ Standard single-tool Android reverse engineering falls short on real-world appli
 
 ## What's New in v4.1.0 & v4.0.0
 
-### v4.1.0 — Reliability, Forensic Determinism & DevSecOps
-* **Non-Freezing Live UI Ticker & Single-Pass Decode:** Dedicated 0.25s background render thread keeps elapsed timers and progress smooth during massive `os.scandir` inventories and `SQLite FTS5` rebuilds, while `DecodePhase` merges file inventory and embedded-APK discovery into a single pass.
-* **JADX Failure Recovery (`COD-GAP-002`) & `--jadx-args`:** Captures JADX method warnings/errors from logs and inline `/* JADX WARN/ERROR */` annotations, automatically falls back to scanning the missing/errored classes in **Smali** during `standard` inspection, and adds `--jadx-args` pass-through.
-* **Catalog Reliability & Finding Confidence (`--confidence high|medium|low`):** Every item in the 153-spec catalog carries a `reliability` rating propagated automatically into `findings.db` and filterable via `query` and `search`.
-* **SARIF 2.1.0 Export (`--format sarif`):** Generates OASIS SARIF 2.1.0 output (`ANALYSIS_REPORT.sarif`) for GitHub Code Scanning, GitLab, and VS Code.
-* **Deterministic Reproducibility (`--deterministic`):** Computes and records `analysis_hash` (`SHA-256`) across inputs, options, rule packs, and tool versions.
-* **Bundled Rule Packs (`--rules builtin`) & New CLI Utilities:** Includes curated `crypto_audit`, `anti_analysis`, and `secrets_extended` rule packs, `dexsect explain <ID>`, `dexsect pack <ws> [--minimal]`, and `--low-mem` preset for memory-constrained environments.
-* **Global Standards & Quality:** Added `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, `docs/API.md`, `.editorconfig`, `.gitattributes`, multi-OS CI (`ubuntu`, `macos`, `windows`), `pytest-cov`, `ruff`, and pure-Python malformed-input parser stress tests (`tests/test_fuzz_parsers.py`).
+### v4.1.0 — Smali Gap Recovery, Confidence Scoring & DevSecOps
+* **Automatic JADX Failure Recovery (`COD-GAP-002`) & `--jadx-args`:** Tracks decompilation errors and inline `/* JADX WARN/ERROR */` annotations into `jadx_failed_items.json` and automatically falls back to scanning affected classes at the **Smali** bytecode level so obfuscated or broken methods never escape inspection, alongside direct `--jadx-args` pass-through.
+* **Finding Confidence & Catalog Reliability (`--confidence high|medium|low`):** Assigns structural certainty ratings across all 153 catalog specifications inside `findings.db`, separating deterministic binary/manifest facts from heuristic pattern matches with native filtering in `query` and `search`.
+* **Built-in Security Rule Packs (`--rules builtin`):** Ships curated detection packs (`crypto_audit`, `anti_analysis`, and `secrets_extended`) ready out of the box or composable with custom JSON rules (`--rules builtin:crypto_audit,custom.json`).
+* **SARIF 2.1.0 Export (`--format sarif`):** Generates OASIS SARIF 2.1.0 reports (`ANALYSIS_REPORT.sarif`) for direct integration with GitHub Code Scanning, GitLab SAST, and VS Code.
+* **Forensic Determinism (`--deterministic`):** Computes a cryptographic `SHA-256` `analysis_hash` across target binaries, options, rule packs, and tool versions to guarantee verifiable, reproducible audits.
+* **Portable Case Packaging (`dexsect pack`), `dexsect explain` & `--low-mem`:** Exports full workspaces or compact audit bundles (`--minimal`) as `.zip` / `.tar.gz` archives, provides instant CLI specification lookup for any Catalog ID, and optimizes memory footprints for heavy multi-DEX targets on constrained devices.
+* **Hardened Binary Parsers & Single-Pass Unpacking:** Merges file inventory and embedded-APK discovery into a single pass and validates binary parsers (AXML, ELF, Bundles) against malformed-byte fuzzing stress tests.
 
 ### v4.0.0 — Unified Brand Identity & Deep Investigation
 * **Unified Visual Identity:** Official Ember Orange (`#FF8C24`), Warm Cream (`#F5EFE6`), Shield Crimson (`#B83B5E`), and Obsidian (`#111015`) palette across both the redesigned **Live Terminal Dashboard** (with multi-stage pipeline strip) and interactive HTML reports.

@@ -11,3 +11,4 @@ dexsect_runs/
 runs/
 *.partial_*
 .DS_Store
+AGENTS.md
