@@ -9,6 +9,7 @@ from ..core.runner import CommandRunner
 from ..core.utils import extract_strings_chunked, safe_slug
 from ..parsers.elf import ELF_MAGIC, parse_elf
 from .base import BasePhase, PhaseResult
+from .fingerprint import FRAMEWORK_SO_PREFIXES
 
 
 KNOWN_ABIS = {"arm64-v8a", "armeabi-v7a", "armeabi", "x86", "x86_64", "riscv64"}
@@ -44,10 +45,13 @@ class NativePhase(BasePhase):
         if src and src.is_file() and (src.suffix.lower() == ".so" or _is_elf(src)):
             return [src]
 
-        if not include_all_so and unit.custom_so_paths:
-            existing = [Path(p) for p in unit.custom_so_paths if Path(p).is_file()]
-            if existing:
-                return existing
+        if not include_all_so:
+            if unit.custom_so_paths:
+                existing = [Path(p) for p in unit.custom_so_paths if Path(p).is_file()]
+                if existing:
+                    return existing
+            if unit.phase_status.get("fingerprint") == "SUCCESS" and not unit.custom_so_paths and unit.framework_so_paths:
+                return []
 
         dec = Path(unit.decode_dir) if unit.decode_dir else None
         found: List[Path] = []
@@ -59,7 +63,13 @@ class NativePhase(BasePhase):
                     continue
                 for fn in sorted(files):
                     p = Path(root) / fn
-                    if fn.lower().endswith(".so") or (p.suffix == "" and p.stat().st_size >= 64 and _is_elf(p)):
+                    try:
+                        fsz = p.stat().st_size
+                    except OSError:
+                        continue
+                    if not include_all_so and any(fn.lower().startswith(pref) for pref in FRAMEWORK_SO_PREFIXES):
+                        continue
+                    if fn.lower().endswith(".so") or (p.suffix == "" and fsz >= 64 and _is_elf(p)):
                         found.append(p)
         return sorted(set(found))
 

@@ -10,7 +10,7 @@ Every workspace is anchored by `workspace.json` (Schema `3.0`):
 from pathlib import Path
 from dexsect.core.context import WorkspaceState
 
-state = WorkspaceState(root=Path("./dexsect_runs/01_com.demo_1.0-20261204"))
+state = WorkspaceState(root=Path("./dexsect_runs/01_com.demo_1.0-20261207"))
 assert state.load()
 for unit in state.get_units():
     print(unit.unit_id, unit.role, unit.decode_dir, unit.java_dir, unit.primary_stack)
@@ -18,11 +18,16 @@ for unit in state.get_units():
 
 ## 2. Querying Findings Programmatically (`dexsect.storage.findings_db.FindingsDB`)
 
+Pass `read_only=True` when querying existing workspaces on read-only mounts or concurrently:
+
 ```python
 from pathlib import Path
 from dexsect.storage.findings_db import FindingsDB
 
-db = FindingsDB(Path("./dexsect_runs/01_com.demo_1.0-20261204/10_Analysis/findings.db"))
+db = FindingsDB(
+    Path("./dexsect_runs/01_com.demo_1.0-20261207/10_Analysis/findings.db"),
+    read_only=True,
+)
 rows = db.query_findings(
     catalog_ids=["ACT-005", "SEC-*"],
     scopes=["app"],
@@ -44,6 +49,7 @@ class MyInspector(BaseInspector):
     name = "my_custom"
     domains = ["Custom Rules"]
     catalog_ids = ["CUSTOM-001"]
+    owned_layers = ["java"]
 
     def run(self, ctx, db, units, profile):
         items = [FindingItem("CUSTOM-001", "Custom Rules", "Demo", "0001", "java", "Hit", "val")]
@@ -53,4 +59,4 @@ class MyInspector(BaseInspector):
 
 ## 4. Writing a Downstream Analysis Plugin (`dexsect.plugins.base.BaseAnalysisPlugin`)
 
-Implement `execute(self, ctx: PipelineContext, **kwargs) -> Dict[str, Any]` and register via `PluginRegistry.register_extension("my_plugin", MyPlugin)`.
+Subclass `BaseAnalysisPlugin`, implement `execute(self, ctx: PipelineContext, **kwargs) -> Dict[str, Any]`, and register on a `PluginRegistry` instance via `registry.register_extension("my_plugin", MyPlugin)`.

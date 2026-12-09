@@ -5,6 +5,7 @@ import shutil
 import sys
 import threading
 import time
+import weakref
 from collections import deque
 from typing import Deque, Dict, List, Optional
 
@@ -58,6 +59,12 @@ def ansi_clip(text: str, max_visible: int) -> str:
     if has_ansi:
         out.append("\033[0m")
     return "".join(out)
+
+
+def _atexit_stop(ref: "weakref.ref[TerminalDashboard]") -> None:
+    inst = ref()
+    if inst is not None:
+        inst.stop()
 
 
 class TerminalDashboard:
@@ -115,7 +122,8 @@ class TerminalDashboard:
         }
         self.stream_lines: Deque[str] = deque(maxlen=8)
         self.events: Deque[str] = deque(maxlen=6)
-        atexit.register(self.stop)
+        self._atexit_cb = lambda ref=weakref.ref(self): _atexit_stop(ref)
+        atexit.register(self._atexit_cb)
 
     def _ticker_loop(self) -> None:
         while not self._stop_event.wait(0.25):
@@ -140,9 +148,16 @@ class TerminalDashboard:
             self._ticker_thread.join(timeout=0.5)
         self._ticker_thread = None
         if self.is_tty and self.started:
-            sys.stdout.write("\033[?25h\033[?1049l")
-            sys.stdout.flush()
-            self.started = False
+            try:
+                sys.stdout.write("\033[?25h\033[?1049l")
+                sys.stdout.flush()
+            except Exception:
+                pass
+        self.started = False
+        try:
+            atexit.unregister(self._atexit_cb)
+        except Exception:
+            pass
 
     def set_pipeline_stages(self, stages: List[str]) -> None:
         with self.lock:
@@ -401,5 +416,8 @@ class TerminalDashboard:
             for line in lines[: rows - 1]:
                 buf.append(f"{ansi_clip(line, max_w)}\033[K\n")
             buf.append("\033[J")
-            sys.stdout.write("".join(buf))
-            sys.stdout.flush()
+            try:
+                sys.stdout.write("".join(buf))
+                sys.stdout.flush()
+            except Exception:
+                pass

@@ -5,6 +5,10 @@ from ..core.context import WorkspaceState
 from ..core.utils import format_bytes, format_duration
 
 
+def _md_cell(val: Any) -> str:
+    return str(val if val is not None else "").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+
+
 def generate_unpack_maps(state: WorkspaceState) -> Dict[str, Path]:
     state.report_dir.mkdir(parents=True, exist_ok=True)
     data = state.data
@@ -89,8 +93,8 @@ def generate_unpack_maps(state: WorkspaceState) -> Dict[str, Path]:
         "# DexSect Execution & Unpack Map",
         "",
         f"- **Version:** `{data.get('dexsect_version')}`",
-        f"- **Target:** `{data.get('target_input')}` (`{data.get('input_kind')}`)",
-        f"- **Workspace:** `{data.get('workspace_root')}`",
+        f"- **Target:** `{_md_cell(data.get('target_input'))}` (`{data.get('input_kind')}`)",
+        f"- **Workspace:** `{_md_cell(data.get('workspace_root'))}`",
         f"- **Updated:** `{data.get('updated_at')}`",
         "",
         "## 1. Phases Summary",
@@ -104,7 +108,7 @@ def generate_unpack_maps(state: WorkspaceState) -> Dict[str, Path]:
             f"{k}={v}" for k, v in pinfo.items()
             if k not in ("status", "duration_sec", "top_extensions")
         )
-        md_lines.append(f"| `{pname}` | `{pinfo.get('status', '-')}` | `{dur}` | {compact} |")
+        md_lines.append(f"| `{pname}` | `{pinfo.get('status', '-')}` | `{dur}` | {_md_cell(compact)} |")
 
     md_lines.extend([
         "",
@@ -116,7 +120,7 @@ def generate_unpack_maps(state: WorkspaceState) -> Dict[str, Path]:
     for u in units:
         m = u.metrics
         md_lines.append(
-            f"| `{u.unit_id}` | `{u.name}` | `{u.role}` | {u.depth} | {u.primary_stack or '-'} | "
+            f"| `{u.unit_id}` | `{_md_cell(u.name)}` | `{u.role}` | {u.depth} | {_md_cell(u.primary_stack or '-')} | "
             f"{m.get('files_count', 0)} ({format_bytes(m.get('bytes_total', 0))}) | "
             f"{m.get('java_files', 0)} | {len(m.get('native_libs_unpacked', []))} |"
         )
@@ -141,8 +145,8 @@ def generate_unpack_maps(state: WorkspaceState) -> Dict[str, Path]:
         md_lines.extend(["| Phase | Target | Exit Code | Message | Log |", "| :--- | :--- | :--- | :--- | :--- |"])
         for e in errors:
             md_lines.append(
-                f"| `{e.get('phase')}` | `{e.get('target')}` | `{e.get('exit_code')}` | "
-                f"{e.get('message')} | `{e.get('log_file')}` |"
+                f"| `{_md_cell(e.get('phase'))}` | `{_md_cell(e.get('target'))}` | `{e.get('exit_code')}` | "
+                f"{_md_cell(e.get('message'))} | `{_md_cell(e.get('log_file'))}` |"
             )
 
     md_path.write_text("\n".join(md_lines) + "\n", encoding="utf-8")

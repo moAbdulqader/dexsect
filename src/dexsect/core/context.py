@@ -87,22 +87,31 @@ class WorkspaceState:
             loaded = json.loads(self.state_file.read_text(encoding="utf-8", errors="replace"))
             if isinstance(loaded, dict):
                 self.data.update(loaded)
+                for dict_key in ("phases", "units", "hash_index", "extensions"):
+                    if not isinstance(self.data.get(dict_key), dict):
+                        self.data[dict_key] = {}
+                if not isinstance(self.data.get("errors"), list):
+                    self.data["errors"] = []
                 return True
         except Exception:
             return False
         return False
 
     def save(self) -> None:
+        self.log_dir.mkdir(parents=True, exist_ok=True)
         self.data["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
         tmp = self.state_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.state_file)
-        self.errors_json.write_text(
+        tmp_err = self.errors_json.with_suffix(".tmp")
+        tmp_err.write_text(
             json.dumps(self.data.get("errors", []), indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
+        tmp_err.replace(self.errors_json)
 
     def log(self, phase: str, msg: str) -> None:
+        self.log_dir.mkdir(parents=True, exist_ok=True)
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
         with self.session_log.open("a", encoding="utf-8") as f:
             f.write(f"[{ts}] [{phase}] {msg}\n")
@@ -110,6 +119,7 @@ class WorkspaceState:
     def record_error(
         self, phase: str, target: str, message: str, exit_code: Optional[int] = None, log_file: str = ""
     ) -> None:
+        self.log_dir.mkdir(parents=True, exist_ok=True)
         rec = ErrorRecord(
             phase=phase,
             target=target,
@@ -133,8 +143,13 @@ class WorkspaceState:
 
     def get_units(self) -> List[ArtifactUnit]:
         out: List[ArtifactUnit] = []
+        valid_fields = set(ArtifactUnit.__dataclass_fields__.keys())
         for uid in sorted(self.data.get("units", {}).keys()):
-            out.append(ArtifactUnit(**self.data["units"][uid]))
+            raw = self.data["units"][uid]
+            if not isinstance(raw, dict):
+                continue
+            filtered = {k: v for k, v in raw.items() if k in valid_fields}
+            out.append(ArtifactUnit(**filtered))
         return out
 
     def next_unit_id(self) -> str:

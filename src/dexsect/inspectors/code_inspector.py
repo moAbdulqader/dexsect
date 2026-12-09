@@ -13,6 +13,7 @@ from .text_scanner import classify_code_scope, scan_text_lines
 
 PKG_RE = re.compile(r"^\s*package\s+([a-zA-Z0-9_.]+)\s*;")
 TYPE_DECL_RE = re.compile(r"\b(?:public|private|protected|abstract|final|static|\s)*(class|interface|enum|@interface)\s+([A-Za-z0-9_$]+)")
+TYPE_LINE_PREF = ("public ", "private ", "protected ", "abstract ", "final ", "static ", "class ", "interface ", "enum ", "@interface ")
 NATIVE_METHOD_RE = re.compile(r"\bnative\s+[\w.<>\[\],\s]+\s+([A-Za-z0-9_$]+)\s*\([^)]*\)")
 PERM_STR_RE = re.compile(r'"((?:android\.permission|[a-z0-9_]+\.permission)\.[A-Z0-9_]+)"')
 JADX_INLINE_WARN_RE = re.compile(r"/\*\s*JADX\s+(?:WARN|ERROR):\s*(.+?)\*/")
@@ -69,6 +70,7 @@ class CodeInspector(BaseInspector):
         "REF-001", "REF-002", "REF-003", "REF-004", "REF-005", "REF-006",
         "SEC-003", "SEC-004", "SEC-005", "SEC-006", "SEC-007",
     ]
+    owned_layers = ["java", "kotlin", "smali"]
 
     def run(
         self,
@@ -103,6 +105,7 @@ class CodeInspector(BaseInspector):
             packages: Set[str] = set()
             type_counts = {"class": 0, "interface": 0, "enum": 0, "@interface": 0}
             java_rel_classes: Set[str] = set()
+            warned_classes: Set[str] = set()
             kotlin_meta_hits = 0
             kotlin_modules: List[str] = []
             code_perms_found: Set[str] = set()
@@ -122,7 +125,8 @@ class CodeInspector(BaseInspector):
                     ))
 
             if src_scan_root and src_scan_root.is_dir():
-                for root, _dirs, files in os.walk(src_scan_root):
+                for root, dirs, files in os.walk(src_scan_root):
+                    dirs[:] = [d for d in dirs if not d.startswith("sources.partial_")]
                     for fn in files:
                         if not fn.endswith((".java", ".kt")):
                             continue
@@ -157,13 +161,14 @@ class CodeInspector(BaseInspector):
                         num_lines = len(lines)
                         for idx_l, line in enumerate(lines):
                             ln_no = idx_l + 1
+                            stripped_l = line.lstrip()
                             if not pkg_name:
                                 pm = PKG_RE.match(line)
                                 if pm:
                                     pkg_name = pm.group(1)
                                     packages.add(pkg_name)
 
-                            if ln_no <= 80:
+                            if ("class " in line or "interface " in line or "enum " in line) and stripped_l.startswith(TYPE_LINE_PREF):
                                 tm = TYPE_DECL_RE.search(line)
                                 if tm:
                                     tkind, tname = tm.group(1), tm.group(2)
@@ -175,12 +180,14 @@ class CodeInspector(BaseInspector):
                                             value=f"{pkg_name}.{tname}" if pkg_name else tname,
                                             file_path=str(fp), line_no=ln_no, class_name=primary_cls, scope=scope,
                                         ))
-                                if "@Metadata(" in line:
-                                    kotlin_meta_hits += 1
+
+                            if "@Metadata(" in line:
+                                kotlin_meta_hits += 1
 
                             if "JADX " in line:
                                 jwm = JADX_INLINE_WARN_RE.search(line)
                                 if jwm:
+                                    warned_classes.add(primary_cls)
                                     findings.append(FindingItem(
                                         catalog_id="COD-GAP-002", domain="Code Intelligence", subdomain="Recovery",
                                         unit_id=unit.unit_id, layer="java", title="JADX Method Warning/Error",
@@ -188,7 +195,7 @@ class CodeInspector(BaseInspector):
                                         class_name=primary_cls, scope=scope,
                                     ))
 
-                            if "native " in line:
+                            if "native " in line and not stripped_l.startswith(("//", "/*", "*")):
                                 nm = NATIVE_METHOD_RE.search(line)
                                 if nm:
                                     findings.append(FindingItem(
@@ -208,7 +215,7 @@ class CodeInspector(BaseInspector):
                                         value=p_str, file_path=str(fp), line_no=ln_no, class_name=primary_cls, scope=scope,
                                     ))
 
-                            if not line.lstrip().startswith(("import ", "package ")) and CODE_PREFILTER_RE.search(line):
+                            if not stripped_l.startswith(("import ", "package ", "//", "/*", "*")) and CODE_PREFILTER_RE.search(line):
                                 target_expr = line
                                 if line.count("(") > line.count(")") and idx_l + 1 < num_lines:
                                     target_expr = " ".join(x.strip() for x in lines[idx_l : min(num_lines, idx_l + 4)])
@@ -260,39 +267,50 @@ class CodeInspector(BaseInspector):
             if jf_file and jf_file.is_file():
                 try:
                     for item_err in json.loads(jf_file.read_text(encoding="utf-8", errors="ignore"))[:200]:
+                        err_s = str(item_err)
+                        if "(" in err_s and "." in err_s.split("(", 1)[0]:
+                            warned_classes.add(err_s.split("(", 1)[0].rsplit(".", 1)[0].strip())
                         findings.append(FindingItem(
                             catalog_id="COD-GAP-002", domain="Code Intelligence", subdomain="Recovery",
                             unit_id=unit.unit_id, layer="java", title="JADX Log Failure",
-                            value=str(item_err)[:240], file_path=str(jf_file),
+                            value=err_s[:240], file_path=str(jf_file),
                         ))
                 except Exception:
                     pass
 
             missing_from_jadx: List[str] = []
-            if dec and dec.is_dir() and java_rel_classes:
-                for sdir in dec.iterdir():
-                    if not (sdir.is_dir() and sdir.name.startswith("smali")):
-                        continue
-                    for root, _dirs, files in os.walk(sdir):
-                        for fn in files:
-                            if not fn.endswith(".smali") or "$" in fn:
-                                continue
-                            rel_s = (Path(root) / fn).relative_to(sdir).with_suffix("").as_posix()
-                            if rel_s not in java_rel_classes:
-                                missing_from_jadx.append(rel_s.replace("/", "."))
-
-                if missing_from_jadx:
-                    missing_set = set(missing_from_jadx)
-                    for cls in sorted(missing_from_jadx)[:200]:
-                        findings.append(FindingItem(
-                            catalog_id="COD-GAP-001", domain="Code Intelligence", subdomain="Recovery",
-                            unit_id=unit.unit_id, layer="smali", title="Missing from JADX",
-                            value=cls, class_name=cls, scope=classify_code_scope(cls, app_pkg),
-                        ))
+            if dec and dec.is_dir() and (java_rel_classes or warned_classes):
+                if java_rel_classes:
                     for sdir in dec.iterdir():
                         if not (sdir.is_dir() and sdir.name.startswith("smali")):
                             continue
-                        for cls in sorted(missing_set)[:400]:
+                        for root, _dirs, files in os.walk(sdir):
+                            for fn in files:
+                                if not fn.endswith(".smali"):
+                                    continue
+                                rel_s = (Path(root) / fn).relative_to(sdir).with_suffix("").as_posix()
+                                base_rel = rel_s.split("$", 1)[0]
+                                if base_rel not in java_rel_classes:
+                                    missing_from_jadx.append(rel_s.replace("/", "."))
+
+                missing_set = set(missing_from_jadx)
+                for cls in sorted(missing_set, key=lambda c: (0 if classify_code_scope(c, app_pkg) == "app" else 1, c))[:200]:
+                    findings.append(FindingItem(
+                        catalog_id="COD-GAP-001", domain="Code Intelligence", subdomain="Recovery",
+                        unit_id=unit.unit_id, layer="smali", title="Missing from JADX",
+                        value=cls, class_name=cls, scope=classify_code_scope(cls, app_pkg),
+                    ))
+
+                fallback_set = missing_set | warned_classes
+                if fallback_set:
+                    fallback_ordered = sorted(
+                        fallback_set,
+                        key=lambda c: (0 if classify_code_scope(c, app_pkg) == "app" else 1, c),
+                    )[:400]
+                    for sdir in dec.iterdir():
+                        if not (sdir.is_dir() and sdir.name.startswith("smali")):
+                            continue
+                        for cls in fallback_ordered:
                             sm_p = sdir / (cls.replace(".", "/") + ".smali")
                             if not sm_p.is_file():
                                 continue
@@ -301,7 +319,7 @@ class CodeInspector(BaseInspector):
                             except OSError:
                                 continue
                             c_scope = classify_code_scope(cls, app_pkg)
-                            if also_scan_text:
+                            if also_scan_text and cls in missing_set:
                                 scan_text_lines(
                                     unit.unit_id, "smali", str(sm_p), sm_lines, profile, c_scope,
                                     findings, text_strings_rows, seen_domains, seen_text_vals, class_name=cls,

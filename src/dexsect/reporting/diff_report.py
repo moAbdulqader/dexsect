@@ -104,7 +104,11 @@ button:hover { border-color:var(--accent); }
 </div>
 <script>
 const DIFF = __DIFF_JSON__;
-function esc(s) { return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;")
+    .replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
 function render() {
   const q = document.getElementById("qBox").value.trim().toLowerCase();
   const cf = document.getElementById("chgFilter").value;

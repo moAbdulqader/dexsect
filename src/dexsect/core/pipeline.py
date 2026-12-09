@@ -1,4 +1,3 @@
-import time
 import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -15,7 +14,6 @@ from .config import RunConfig
 from .context import PipelineContext, PluginRegistry, WorkspaceState
 from .runner import CommandRunner
 from .ui import TerminalDashboard
-from .utils import format_duration
 
 
 UNPACK_PHASE_ORDER = ["decode", "decompile", "fingerprint", "frameworks", "native", "map"]
@@ -34,7 +32,6 @@ def build_default_registry() -> PluginRegistry:
 
 def detect_default_phases(target: Path, state: WorkspaceState) -> List[str]:
     if (target / "workspace.json").is_file() and state.load():
-        # Existing workspace: run remaining or requested phases (default: fingerprint..map if already decoded)
         if state.data.get("phases", {}).get("decode", {}).get("status") == "COMPLETED":
             return ["decompile", "fingerprint", "frameworks", "native", "map"]
         return list(UNPACK_PHASE_ORDER)
@@ -75,7 +72,6 @@ def resolve_phases(cfg: RunConfig, target: Path, state: WorkspaceState) -> List[
         selected = detect_default_phases(target, state)
 
     final_list = [p for p in selected if not cfg.is_skipped(p)]
-    # Ensure map runs at the end unless explicitly skipped or only single non-map requested with --no-map
     if final_list and "map" not in final_list and not cfg.is_skipped("map") and not cfg.only_phases:
         final_list.append("map")
     return final_list
@@ -98,7 +94,13 @@ class PipelineEngine:
         if not state.data.get("target_input"):
             state.data["target_input"] = str(cfg.target_path)
 
-        # Bootstrap external directory or standalone file if decode phase is not running first
+        if cfg.target_path.is_dir() and (cfg.target_path / "workspace.json").is_file() and "decode" in phase_names:
+            orig_raw = state.data.get("target_input", "")
+            if orig_raw:
+                orig_p = Path(str(orig_raw)).expanduser()
+                if orig_p.is_file():
+                    cfg.target_path = orig_p
+
         if "decode" not in phase_names:
             bootstrap_external_target(state, cfg.target_path)
 

@@ -18,7 +18,7 @@ class TracePlugin(BaseAnalysisPlugin):
         if not db_path.is_file():
             raise FileNotFoundError(f"findings.db missing in workspace: {ws_root}")
 
-        db = FindingsDB(db_path)
+        db = FindingsDB(db_path, read_only=True)
         try:
             direct = db.query_findings(text_query=query, limit=limit)
             related_classes: Set[str] = set()
@@ -34,18 +34,17 @@ class TracePlugin(BaseAnalysisPlugin):
                 if cid in ("ACT-001", "ACT-004", "ACT-005", "SRV-001", "REC-001", "PRO-001") and "." in val:
                     related_classes.add(val.split(" ", 1)[0])
                 elif cid == "NAT-005":
-                    # Extract Java class from demangled Java_com_pkg_Cls_method()
                     sig = val.split("(", 1)[0].strip()
                     if "." in sig:
                         related_classes.add(sig.rsplit(".", 1)[0])
                 elif cid == "REF-002":
                     lib_tok = val.split("|", 1)[0].strip().strip("\"'")
                     if lib_tok:
-                        related_libs.add(f"lib{lib_tok}.so" if not lib_tok.endswith(".so") else lib_tok)
+                        lib_base = Path(lib_tok).name
+                        related_libs.add(f"lib{lib_base}.so" if not lib_base.endswith(".so") else lib_base)
                 elif cid in ("NAT-001", "NAT-002") and r.get("title"):
                     related_libs.add(Path(r.get("file_path") or val).name)
 
-            # 2nd-hop cross-layer expansion
             manifest_links: List[Dict[str, Any]] = []
             intent_links: List[Dict[str, Any]] = []
             java_links: List[Dict[str, Any]] = []
@@ -77,10 +76,14 @@ class TracePlugin(BaseAnalysisPlugin):
                         _route(r)
 
             for lib in sorted(related_libs)[:15]:
-                for r in db.query_findings(catalog_ids=["NAT-*", "REF-002"], text_query=lib.replace("lib", "").replace(".so", ""), limit=80):
-                    if r["id"] not in seen_ids:
-                        seen_ids.add(r["id"])
-                        _route(r)
+                lib_stem = lib.removeprefix("lib").removesuffix(".so")
+                for q_tok in (lib, lib_stem):
+                    if not q_tok:
+                        continue
+                    for r in db.query_findings(catalog_ids=["NAT-*", "REF-002"], text_query=q_tok, limit=80):
+                        if r["id"] not in seen_ids:
+                            seen_ids.add(r["id"])
+                            _route(r)
 
             return {
                 "query": query,

@@ -38,7 +38,7 @@ def resolve_rule_tokens(raw_tokens: List[str]) -> List[Path]:
     return resolved
 
 
-def load_rule_packs(extra_paths: List[Path]) -> List[Dict[str, Any]]:
+def collect_rule_pack_files(extra_paths: List[Path]) -> List[Path]:
     rule_files: List[Path] = []
     user_rules_dir = get_config_dir() / "rules"
     if user_rules_dir.is_dir():
@@ -48,32 +48,42 @@ def load_rule_packs(extra_paths: List[Path]) -> List[Dict[str, Any]]:
             rule_files.append(ep)
         elif ep.is_dir():
             rule_files.extend(sorted(ep.glob("*.json")))
-
-    compiled_rules: List[Dict[str, Any]] = []
+    deduped: List[Path] = []
     seen_files: Set[Path] = set()
     for rf in rule_files:
         rf_res = rf.resolve()
-        if rf_res in seen_files:
-            continue
-        seen_files.add(rf_res)
+        if rf_res not in seen_files:
+            seen_files.add(rf_res)
+            deduped.append(rf_res)
+    return deduped
+
+
+def load_rule_packs(extra_paths: List[Path]) -> List[Dict[str, Any]]:
+    compiled_rules: List[Dict[str, Any]] = []
+    for rf in collect_rule_pack_files(extra_paths):
         try:
             data = json.loads(rf.read_text(encoding="utf-8", errors="replace"))
-            pack_name = data.get("pack_name", rf.stem)
-            for raw_r in data.get("rules", []):
-                pat_str = raw_r.get("regex", "")
-                if not pat_str:
-                    continue
-                flags = re.IGNORECASE if raw_r.get("case_insensitive") else 0
-                compiled_rules.append({
-                    "id": str(raw_r.get("id", "CUSTOM-001")),
-                    "title": str(raw_r.get("title", "Custom Match")),
-                    "domain": str(raw_r.get("domain", "Custom Rules")),
-                    "subdomain": str(raw_r.get("subdomain", pack_name)),
-                    "layers": {str(x).lower() for x in raw_r.get("layers", ["all"])},
-                    "regex": re.compile(pat_str, flags),
-                })
         except Exception:
             continue
+        pack_name = data.get("pack_name", rf.stem)
+        for raw_r in data.get("rules", []):
+            pat_str = raw_r.get("regex", "")
+            if not pat_str:
+                continue
+            flags = re.IGNORECASE if raw_r.get("case_insensitive") else 0
+            try:
+                rx = re.compile(pat_str, flags)
+            except re.error:
+                continue
+            compiled_rules.append({
+                "id": str(raw_r.get("id", "CUSTOM-001")),
+                "title": str(raw_r.get("title", "Custom Match")),
+                "domain": str(raw_r.get("domain", "Custom Rules")),
+                "subdomain": str(raw_r.get("subdomain", pack_name)),
+                "confidence": str(raw_r.get("confidence", "")).strip().lower(),
+                "layers": {str(x).lower() for x in raw_r.get("layers", ["all"])},
+                "regex": rx,
+            })
     return compiled_rules
 
 
@@ -82,6 +92,7 @@ class CustomRulesInspector(BaseInspector):
     description = "Execute user-defined JSON regex rule packs across workspace layers"
     domains = ["Custom Rules"]
     catalog_ids = ["CUSTOM-*"]
+    owned_layers = ["java", "smali", "resources", "assets", "framework", "native"]
 
     def __init__(self, rule_paths: Optional[List[Path]] = None) -> None:
         self.rule_paths = rule_paths or []
@@ -118,6 +129,9 @@ class CustomRulesInspector(BaseInspector):
                 for sub, lyr in (("res", "resources"), ("assets", "assets"), ("unknown", "assets")):
                     if (dec / sub).is_dir():
                         roots.append((lyr, dec / sub))
+                for sdir in sorted(dec.iterdir()):
+                    if sdir.is_dir() and sdir.name.startswith("smali"):
+                        roots.append(("smali", sdir))
             if fw_dir and fw_dir.is_dir():
                 roots.append(("framework", fw_dir))
             if nat_dir and nat_dir.is_dir():
@@ -127,7 +141,9 @@ class CustomRulesInspector(BaseInspector):
                 active_for_layer = [r for r in rules if "all" in r["layers"] or layer in r["layers"]]
                 if not active_for_layer:
                     continue
-                for root, _dirs, files in os.walk(root_p):
+                for root, dirs, files in os.walk(root_p):
+                    if layer == "java":
+                        dirs[:] = [d for d in dirs if not d.startswith("sources.partial_")]
                     for fn in files:
                         fp = Path(root) / fn
                         if fp.suffix.lower() not in TEXT_EXTS:
@@ -145,6 +161,12 @@ class CustomRulesInspector(BaseInspector):
                             base_j = (java_dir / "sources") if (java_dir / "sources").is_dir() else java_dir
                             try:
                                 cls_name = fp.relative_to(base_j).with_suffix("").as_posix().replace("/", ".")
+                                scope = classify_code_scope(cls_name, app_pkg)
+                            except ValueError:
+                                pass
+                        elif layer == "smali":
+                            try:
+                                cls_name = fp.relative_to(root_p).with_suffix("").as_posix().replace("/", ".")
                                 scope = classify_code_scope(cls_name, app_pkg)
                             except ValueError:
                                 pass
@@ -166,6 +188,7 @@ class CustomRulesInspector(BaseInspector):
                                         line_no=ln_no,
                                         class_name=cls_name,
                                         scope=scope,
+                                        confidence=rule.get("confidence", ""),
                                     ))
 
         inserted = db.insert_findings(findings)

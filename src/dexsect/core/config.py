@@ -57,6 +57,18 @@ def load_user_config() -> Dict[str, Any]:
         return {}
 
 
+def _resolve_custom_bin(raw: Any) -> Optional[str]:
+    if not raw:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    p = Path(s).expanduser()
+    if p.is_file():
+        return str(p.resolve())
+    return shutil.which(s)
+
+
 def _probe_version(cmd: List[str]) -> str:
     try:
         proc = subprocess.run(
@@ -126,7 +138,7 @@ def discover_tools(user_prefs: Optional[Dict[str, Any]] = None) -> Dict[str, Too
 
     found_map: Dict[str, ToolInfo] = {}
     for name, ver_cmd, req, hint_map in specs:
-        bin_path = custom_paths.get(name) or shutil.which(name)
+        bin_path = _resolve_custom_bin(custom_paths.get(name)) or shutil.which(name)
         if not bin_path and name == "hbc-decompiler":
             bin_path = shutil.which("hermes-dec.hbc-decompiler")
         hint = _os_hint(hint_map, os_fam)
@@ -144,7 +156,7 @@ def discover_tools(user_prefs: Optional[Dict[str, Any]] = None) -> Dict[str, Too
     blutter_path = shutil.which("blutter")
     if not blutter_path:
         for cand in (
-            Path(blutter_env) if blutter_env else None,
+            Path(blutter_env).expanduser() if blutter_env else None,
             Path.home() / "blutter" / "blutter.py",
             Path.home() / "tools" / "blutter" / "blutter.py",
         ):
@@ -161,8 +173,8 @@ def discover_tools(user_prefs: Optional[Dict[str, Any]] = None) -> Dict[str, Too
     )
 
     il2cpp_path = (
-        custom_paths.get("Il2CppDumper")
-        or os.environ.get("IL2CPPDUMPER_BIN")
+        _resolve_custom_bin(custom_paths.get("Il2CppDumper"))
+        or _resolve_custom_bin(os.environ.get("IL2CPPDUMPER_BIN"))
         or shutil.which("Il2CppDumper")
         or shutil.which("il2cppdumper")
     )

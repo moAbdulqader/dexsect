@@ -13,7 +13,7 @@
         "native",
         "assets"
       ],
-      "regex": "(?:frida-gadget|frida-agent|re\\.frida\\.server|27042|LIBFRIDA)",
+      "regex": "(?:frida-gadget|frida-agent|re\\.frida\\.server|LIBFRIDA|:27042\\b|frida[^\\n]{0,30}27042)",
       "case_insensitive": true
     },
     {

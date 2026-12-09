@@ -8,7 +8,7 @@ from dexsect.core.ui import TerminalDashboard
 from dexsect.inspectors.text_scanner import extract_host
 from dexsect.plugins.inspect import InspectPlugin
 from dexsect.plugins.report import ReportPlugin
-from dexsect.storage.findings_db import FindingItem, FindingsDB
+from dexsect.storage.findings_db import FindingsDB
 
 
 class TestQARegressionFixes(unittest.TestCase):

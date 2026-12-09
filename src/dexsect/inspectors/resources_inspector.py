@@ -1,10 +1,9 @@
 import json
-import os
 import re
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Set, Tuple
 
 from ..core.context import ArtifactUnit, PipelineContext
 from ..storage.findings_db import FindingItem, FindingsDB
@@ -17,13 +16,15 @@ CLOUD_STRING_KEYS = {
     "default_web_client_id", "facebook_app_id", "fb_login_protocol_scheme",
     "com.crashlytics.ApiKey", "io.fabric.ApiKey", "sentry_dsn", "appsflyer_dev_key",
 }
+PERM_RES_RE = re.compile(r"\b((?:android\.permission|[a-z][a-z0-9_.]*\.permission)\.[A-Z0-9_]+)\b")
 
 
 class ResourcesInspector(BaseInspector):
     name = "resources"
-    description = "Extract RES-* resource maps/strings/locales and CFG-001..003 cloud/env configs"
-    domains = ["Resources", "Configuration & IDs"]
-    catalog_ids = ["RES-001", "RES-002", "RES-003", "RES-004", "RES-005", "CFG-001", "CFG-002", "CFG-003"]
+    description = "Extract RES-* resource maps/strings/locales, PER-012, and CFG-001..003 cloud/env configs"
+    domains = ["Resources", "Configuration & IDs", "Permissions"]
+    catalog_ids = ["RES-001", "RES-002", "RES-003", "RES-004", "RES-005", "CFG-001", "CFG-002", "CFG-003", "PER-012"]
+    owned_layers = ["resources", "assets"]
 
     def run(
         self,
@@ -47,6 +48,7 @@ class ResourcesInspector(BaseInspector):
             xml_raw_files: List[str] = []
             strings_count = 0
             public_count = 0
+            seen_res_perms: Set[Tuple[str, str]] = set()
 
             if res_dir.is_dir():
                 for entry in sorted(res_dir.iterdir()):
@@ -82,10 +84,12 @@ class ResourcesInspector(BaseInspector):
                     value=json.dumps(ui_counts), extra=ui_counts,
                 ))
 
-                # Parse default strings.xml (and values-*/strings.xml in deep mode)
-                sxml_list = [res_dir / "values" / "strings.xml"]
+                # Parse strings.xml & arrays.xml (and values-*/ in deep mode)
                 if profile == "deep":
-                    sxml_list = sorted(res_dir.glob("values*/strings.xml"))
+                    sxml_list = sorted(res_dir.glob("values*/strings.xml")) + sorted(res_dir.glob("values*/arrays.xml"))
+                else:
+                    sxml_list = [res_dir / "values" / "strings.xml", res_dir / "values" / "arrays.xml"]
+
                 for sxml in sxml_list:
                     if not sxml.is_file():
                         continue
@@ -110,8 +114,47 @@ class ResourcesInspector(BaseInspector):
                                     unit_id=unit.unit_id, layer="resources", title=k,
                                     value=v[:500], file_path=str(sxml),
                                 ))
+                        for arr_tag in ("string-array", "array"):
+                            for ael in root.findall(arr_tag):
+                                ak = ael.attrib.get("name", "")
+                                items_txt = [(it.text or "").strip() for it in ael.findall("item") if (it.text or "").strip()]
+                                if ak and items_txt:
+                                    strings_count += 1
+                                    if profile in ("standard", "deep") and strings_count <= (5000 if profile == "standard" else 50000):
+                                        findings.append(FindingItem(
+                                            catalog_id="RES-002", domain="Resources", subdomain="Values",
+                                            unit_id=unit.unit_id, layer="resources", title=f"{arr_tag}:{ak}",
+                                            value=", ".join(items_txt)[:500], file_path=str(sxml),
+                                        ))
                     except Exception:
                         continue
+
+                # PER-012: Permission references inside res/ XML files (standard/deep)
+                if profile in ("standard", "deep"):
+                    for xml_f in sorted(res_dir.rglob("*.xml")):
+                        if xml_f.name == "public.xml" or not xml_f.is_file():
+                            continue
+                        try:
+                            if xml_f.stat().st_size > 4 * 1024 * 1024:
+                                continue
+                            txt = xml_f.read_text(encoding="utf-8", errors="ignore")
+                        except OSError:
+                            continue
+                        if ".permission." not in txt:
+                            continue
+                        for ln_no, line in enumerate(txt.splitlines(), start=1):
+                            if ".permission." not in line:
+                                continue
+                            for pm in PERM_RES_RE.finditer(line):
+                                p_val = pm.group(1)
+                                key = (str(xml_f), p_val)
+                                if key not in seen_res_perms:
+                                    seen_res_perms.add(key)
+                                    findings.append(FindingItem(
+                                        catalog_id="PER-012", domain="Permissions", subdomain="Resources",
+                                        unit_id=unit.unit_id, layer="resources", title="Resource Permission Ref",
+                                        value=p_val, file_path=str(xml_f), line_no=ln_no,
+                                    ))
 
                 # public.xml (standard/deep)
                 pub_xml = res_dir / "values" / "public.xml"
@@ -132,7 +175,6 @@ class ResourcesInspector(BaseInspector):
                     except Exception:
                         pass
 
-            # Check assets/ and unknown/ for google-services.json, .env, .properties, aws/amplify configs
             for scan_dir in (dec / "assets", dec / "unknown", res_dir / "raw"):
                 if not scan_dir.is_dir():
                     continue

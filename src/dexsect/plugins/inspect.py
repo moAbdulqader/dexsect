@@ -6,10 +6,10 @@ from typing import Any, Dict, List, Optional, Set
 
 from ..core.context import PipelineContext
 from ..inspectors.assets_db_inspector import AssetsDbInspector
-from ..inspectors.base import BaseInspector
+from ..inspectors.base import BaseInspector, InspectorResult
 from ..inspectors.bundle_inspector import BundleInspector
 from ..inspectors.code_inspector import CodeInspector
-from ..inspectors.custom_rules_inspector import CustomRulesInspector, load_rule_packs
+from ..inspectors.custom_rules_inspector import CustomRulesInspector, collect_rule_pack_files, load_rule_packs
 from ..inspectors.dex_inspector import DexInspector
 from ..inspectors.manifest_inspector import ManifestInspector
 from ..inspectors.native_fw_inspector import NativeFwInspector
@@ -62,10 +62,11 @@ class InspectPlugin(BaseAnalysisPlugin):
         if unit_filter:
             units = [u for u in units if u.unit_id == unit_filter]
 
-        has_custom = bool(load_rule_packs(rule_paths or []))
+        loaded_rules = load_rule_packs(rule_paths or [])
+        has_custom = bool(loaded_rules)
         inspectors = [
             ins for ins in get_registered_inspectors(rule_paths=rule_paths)
-            if ins.is_selected(only_set, skip_set) and (ins.name != 'custom_rules' or has_custom)
+            if ins.is_selected(only_set, skip_set) and (ins.name != "custom_rules" or has_custom)
         ]
 
         ui = ctx.ui
@@ -85,10 +86,21 @@ class InspectPlugin(BaseAnalysisPlugin):
         ui.render()
 
         db = FindingsDB(db_path)
+        ins_names = {ins.name for ins in inspectors}
         if not only_set and not unit_filter:
             db.clear_all()
+        else:
+            # Clear selected inspectors' prior data BEFORE running them so shared passes
+            # (CodeInspector + ScannerInspector) never erase each other's output.
+            for ins in inspectors:
+                db.clear_inspectors_catalog_ids(
+                    ins.catalog_ids,
+                    unit_id=unit_filter,
+                    layers=getattr(ins, "owned_layers", None),
+                )
+            if ("scanner" in ins_names or "code" in ins_names) and profile == "deep":
+                db.clear_strings_index(unit_id=unit_filter)
 
-        ins_names = {ins.name for ins in inspectors}
         ctx.runtime_cache["run_scanner_with_code"] = ("code" in ins_names and "scanner" in ins_names)
         results_meta: Dict[str, Any] = {}
         try:
@@ -105,10 +117,13 @@ class InspectPlugin(BaseAnalysisPlugin):
                 ui.push_stream(f"Running {ins.name}: {ins.description}")
                 ui.render()
 
-                if only_set or unit_filter:
-                    db.clear_inspectors_catalog_ids(ins.catalog_ids)
+                try:
+                    res = ins.run(ctx, db, units, profile)
+                except Exception as exc:
+                    ctx.state.record_error("inspect", ins.name, str(exc))
+                    ui.push_event("ERR", f"{ins.name} failed: {exc}")
+                    res = InspectorResult(name=ins.name, status="FAILED")
 
-                res = ins.run(ctx, db, units, profile)
                 results_meta[ins.name] = {
                     "status": res.status,
                     "duration_sec": res.duration_sec,
@@ -116,12 +131,12 @@ class InspectPlugin(BaseAnalysisPlugin):
                     "summary": res.summary,
                 }
 
-                ui.inc_stat("success")
+                ui.inc_stat("success" if res.status != "FAILED" else "failed")
                 ui.inc_stat("done")
                 ui.inc_stat("files_indexed", res.findings_count)
                 db_sz = sum(p.stat().st_size for p in (db_path, db_path.with_name(db_path.name + "-wal")) if p.is_file())
                 ui.update_stats(bytes_indexed=db_sz)
-                ui.push_event("OK", f"{ins.name}: {res.findings_count} items ({res.duration_sec}s)")
+                ui.push_event("OK" if res.status != "FAILED" else "FAIL", f"{ins.name}: {res.findings_count} items ({res.duration_sec}s)")
                 ui.render()
 
             ui.set_active(id="FTS", name="Search Index", role="SQLITE", depth="-", hash="FTS5", step="REBUILD_INDEX")
@@ -129,14 +144,22 @@ class InspectPlugin(BaseAnalysisPlugin):
             ui.render()
             db.rebuild_fts()
 
+            rule_file_hashes: List[str] = []
+            for rf in collect_rule_pack_files(rule_paths or []):
+                try:
+                    rule_file_hashes.append(hashlib.sha256(rf.read_bytes()).hexdigest())
+                except OSError:
+                    continue
+
             hash_obj = hashlib.sha256()
             hash_basis = {
                 "dexsect_version": ctx.state.data.get("dexsect_version", ""),
                 "profile": profile,
                 "only": sorted(only_set),
                 "skip": sorted(skip_set),
+                "unit_filter": unit_filter or "",
                 "unit_hashes": sorted(u.sha256 for u in units),
-                "rules_count": len(load_rule_packs(rule_paths or [])),
+                "rule_hashes": sorted(rule_file_hashes),
             }
             hash_obj.update(json.dumps(hash_basis, sort_keys=True).encode("utf-8"))
             analysis_hash = hash_obj.hexdigest()

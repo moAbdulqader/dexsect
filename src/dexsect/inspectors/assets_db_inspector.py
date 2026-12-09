@@ -1,5 +1,4 @@
 import json
-import os
 import sqlite3
 import time
 from collections import Counter, defaultdict
@@ -43,13 +42,14 @@ class AssetsDbInspector(BaseInspector):
     description = "Inventory assets/binaries/hashes and inspect embedded SQLite databases"
     domains = ["Assets & Files", "Databases"]
     catalog_ids = ["AST-001", "AST-002", "AST-003", "AST-004", "AST-005", "DB-001", "DB-002", "DB-003"]
+    owned_layers = ["workspace", "assets"]
 
     def _inspect_sqlite(
         self, uid: str, db_file: Path, profile: str, findings: List[FindingItem]
     ) -> Dict[str, Any]:
         info: Dict[str, Any] = {"file": str(db_file), "tables": []}
         try:
-            conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+            conn = sqlite3.connect(f"{db_file.resolve().as_uri()}?mode=ro", uri=True)
             cur = conn.cursor()
             objects = cur.execute(
                 "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
@@ -115,11 +115,9 @@ class AssetsDbInspector(BaseInspector):
         findings: List[FindingItem] = []
         summary: Dict[str, Any] = {}
 
-        # AST-001: Summary from Stage 1 files.tsv if present
         files_tsv = ctx.state.inv_dir / "files.tsv"
         if files_tsv.is_file():
             ext_counts: Counter = Counter()
-            ext_bytes: Counter = Counter()
             total_files = 0
             try:
                 with files_tsv.open("r", encoding="utf-8", errors="replace") as f:
@@ -129,10 +127,7 @@ class AssetsDbInspector(BaseInspector):
                         parts = line.rstrip("\n").split("\t")
                         if len(parts) >= 4:
                             total_files += 1
-                            sz = int(parts[2]) if parts[2].isdigit() else 0
-                            ext = parts[3]
-                            ext_counts[ext] += 1
-                            ext_bytes[ext] += sz
+                            ext_counts[parts[3]] += 1
                 findings.append(FindingItem(
                     catalog_id="AST-001", domain="Assets & Files", subdomain="Inventory",
                     unit_id="0000", layer="workspace", title="Workspace File Summary",
@@ -158,10 +153,14 @@ class AssetsDbInspector(BaseInspector):
                 for fpath in sorted(root_dir.rglob("*")):
                     if not fpath.is_file():
                         continue
+                    try:
+                        sz = fpath.stat().st_size
+                    except OSError:
+                        continue
                     rel = fpath.relative_to(dec).as_posix()
                     ext = fpath.suffix.lower()
-                    sz = fpath.stat().st_size
                     magic = _detect_magic(fpath)
+                    cached_hash = ""
 
                     if ext in (".json", ".xml", ".html", ".htm", ".js", ".css"):
                         cats["web_and_config"].append(rel)
@@ -181,18 +180,18 @@ class AssetsDbInspector(BaseInspector):
                         ))
 
                     if magic == "SQLite 3" or ext in (".db", ".sqlite", ".sqlite3", ".realm"):
-                        fhash = compute_sha256(fpath)
+                        cached_hash = compute_sha256(fpath)
                         findings.append(FindingItem(
                             catalog_id="DB-001", domain="Databases", subdomain="Discovery",
                             unit_id=unit.unit_id, layer="assets", title=f"{magic} DB",
-                            value=f"{rel} (size={sz}, sha256={fhash[:12]})",
-                            file_path=str(fpath), extra={"sha256": fhash, "size": sz, "magic": magic},
+                            value=f"{rel} (size={sz}, sha256={cached_hash[:12]})",
+                            file_path=str(fpath), extra={"sha256": cached_hash, "size": sz, "magic": magic},
                         ))
                         if magic == "SQLite 3" and profile in ("standard", "deep"):
                             sqlite_dbs.append(self._inspect_sqlite(unit.unit_id, fpath, profile, findings))
 
                     if profile in ("standard", "deep") and sz <= 25 * 1024 * 1024:
-                        fhash = compute_sha256(fpath)
+                        fhash = cached_hash or compute_sha256(fpath)
                         hash_map[fhash].append(rel)
                         if profile == "deep" or magic != "Unknown/Data":
                             findings.append(FindingItem(

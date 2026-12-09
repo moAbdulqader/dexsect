@@ -1,5 +1,6 @@
 import json
 import re
+import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List
@@ -13,10 +14,9 @@ from .fingerprint import fingerprint_unit, inspect_hermes_bytes, inspect_unity_m
 
 DART_PKG_RE = re.compile(r"package:[a-zA-Z0-9_./\-]+\.dart")
 UNITY_NS_RE = re.compile(r"^[A-Z][a-zA-Z0-9_]*(?:\.[A-Z][a-zA-Z0-9_]*){1,5}$")
-
-
-
 DART_SDK_VER_RE = re.compile(r"(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?\s+\((?:stable|beta|dev)\))")
+URI_SCHEME_RE = re.compile(r"^[a-zA-Z0-9+.-]+://")
+WIN_BAD_CHARS_RE = re.compile(r'[<>:"|?*]')
 
 
 def _extract_sourcemaps(search_dirs: List[Path], out_dir: Path) -> int:
@@ -39,8 +39,15 @@ def _extract_sourcemaps(search_dirs: List[Path], out_dir: Path) -> int:
             for idx, src_name in enumerate(sources):
                 if idx >= len(contents) or not isinstance(contents[idx], str):
                     continue
-                clean = str(src_name).replace("webpack:///", "").replace("file:///", "").lstrip("/\\")
-                parts = [pt for pt in Path(clean).parts if pt not in ("..", ".", "")]
+                clean = URI_SCHEME_RE.sub("", str(src_name))
+                clean = clean.split("?", 1)[0].split("#", 1)[0].lstrip("/\\")
+                parts = []
+                for pt in Path(clean).parts:
+                    if pt in ("..", ".", ""):
+                        continue
+                    safe_pt = WIN_BAD_CHARS_RE.sub("_", pt).strip()
+                    if safe_pt and safe_pt not in ("..", "."):
+                        parts.append(safe_pt)
                 if not parts:
                     parts = [f"source_{idx}.js"]
                 dest = sm_root.joinpath(*parts)
@@ -80,9 +87,9 @@ class FrameworksPhase(BasePhase):
 
             blutter = ctx.cfg.tools.get("blutter")
             arm64_dir = next((p.parent for p in libapps if p.parent.name == "arm64-v8a"), None)
-            if blutter and blutter.found and arm64_dir:
+            if blutter and blutter.found and arm64_dir and not runner.interrupted:
                 blutter_out = out_dir / "blutter_out"
-                cmd = (["python3", blutter.path] if blutter.path.endswith(".py") else [blutter.path]) + [
+                cmd = ([sys.executable, blutter.path] if blutter.path.endswith(".py") else [blutter.path]) + [
                     str(arm64_dir), str(blutter_out)
                 ]
                 tlog = ctx.state.task_log_dir / f"fw_{uid}_blutter.log"
@@ -114,6 +121,8 @@ class FrameworksPhase(BasePhase):
         skip_disasm = ctx.cfg.is_skipped("disasm")
 
         for idx, b in enumerate(fw.get("bundles", []), start=1):
+            if runner.interrupted:
+                break
             b_path = Path(b.get("path", ""))
             if not b_path.is_file():
                 continue
@@ -126,11 +135,12 @@ class FrameworksPhase(BasePhase):
                     tlog = ctx.state.task_log_dir / f"fw_{uid}_{slug}_jsb.log"
                     rc = runner.run_streamed([jsb.path, "-o", str(pretty), str(b_path)], tlog, on_tick=ctx.ui.render)
                     tools_used.append(f"js-beautify(rc={rc})")
-                if not pretty.is_file():
+                if not pretty.is_file() and not runner.interrupted:
                     raw = b_path.read_text(encoding="utf-8", errors="replace")
                     pretty.write_text(pure_js_beautify(raw), encoding="utf-8")
                     tools_used.append("built-in-js-formatter")
-                outputs.append(str(pretty))
+                if pretty.is_file():
+                    outputs.append(str(pretty))
 
             elif fmt == "HERMES_BYTECODE":
                 hver = b.get("hermes_version")
@@ -140,14 +150,14 @@ class FrameworksPhase(BasePhase):
                 s_file.write_text("\n".join(strings) + "\n", encoding="utf-8")
                 outputs.append(str(s_file))
 
-                if hbc_dec and hbc_dec.found:
+                if hbc_dec and hbc_dec.found and not runner.interrupted:
                     dec_js = out_dir / f"{idx:02d}_{slug}_decompiled.js"
                     tlog = ctx.state.task_log_dir / f"fw_{uid}_{slug}_hbcdec.log"
                     rc = runner.run_streamed([hbc_dec.path, str(b_path), str(dec_js)], tlog, on_line=ctx.ui.push_stream, on_tick=ctx.ui.render)
                     tools_used.append(f"hbc-decompiler(rc={rc})")
                     if dec_js.is_file():
                         outputs.append(str(dec_js))
-                elif hbctool and hbctool.found:
+                elif hbctool and hbctool.found and not runner.interrupted:
                     dis_dir = out_dir / f"{idx:02d}_{slug}_hbctool"
                     tlog = ctx.state.task_log_dir / f"fw_{uid}_{slug}_hbctool.log"
                     rc = runner.run_streamed([hbctool.path, "disasm", str(b_path), str(dis_dir)], tlog, on_line=ctx.ui.push_stream, on_tick=ctx.ui.render)
@@ -191,7 +201,7 @@ class FrameworksPhase(BasePhase):
             outputs.extend([str(ns_file), str(st_file)])
 
             dumper = ctx.cfg.tools.get("Il2CppDumper")
-            if dumper and dumper.found and libs:
+            if dumper and dumper.found and libs and not runner.interrupted:
                 target_so = next((p for p in libs if "arm64-v8a" in str(p)), libs[0])
                 dump_dir = out_dir / "il2cpp_dump"
                 dump_dir.mkdir(parents=True, exist_ok=True)
@@ -220,7 +230,9 @@ class FrameworksPhase(BasePhase):
         ilspy = ctx.cfg.tools.get("ilspycmd")
 
         for dll in custom_dlls[:15]:
-            if ilspy and ilspy.found and not runner.interrupted:
+            if runner.interrupted:
+                break
+            if ilspy and ilspy.found:
                 cs_out = out_dir / "decompiled_cs" / dll.stem
                 cs_out.mkdir(parents=True, exist_ok=True)
                 tlog = ctx.state.task_log_dir / f"fw_{uid}_{safe_slug(dll.stem)}_ilspy.log"
@@ -238,17 +250,21 @@ class FrameworksPhase(BasePhase):
         formatted_cnt = 0
 
         for wd_str in fw.get("web_dirs", []):
+            if runner.interrupted:
+                break
             wd = Path(wd_str)
             if not wd.is_dir():
                 continue
             for fpath in sorted(wd.rglob("*")):
+                if runner.interrupted:
+                    break
                 if fpath.is_file() and fpath.suffix.lower() in (".js", ".mjs"):
                     dest = fmt_dir / fpath.relative_to(wd)
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     if jsb and jsb.found:
-                        tlog = ctx.state.task_log_dir / f"fw_{uid}_webjsb.log"
+                        tlog = ctx.state.task_log_dir / f"fw_{uid}_{formatted_cnt:03d}_{safe_slug(fpath.stem)}_jsb.log"
                         runner.run_streamed([jsb.path, "-o", str(dest), str(fpath)], tlog, on_tick=ctx.ui.render)
-                    if not dest.is_file():
+                    if not dest.is_file() and not runner.interrupted:
                         dest.write_text(pure_js_beautify(fpath.read_text(encoding="utf-8", errors="replace")), encoding="utf-8")
                     formatted_cnt += 1
 

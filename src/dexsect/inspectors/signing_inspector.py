@@ -8,7 +8,7 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from ..core.context import ArtifactUnit, PipelineContext
 from ..storage.findings_db import FindingItem, FindingsDB
@@ -21,10 +21,10 @@ APK_SIG_V3_ID = 0xF05368C0
 APK_SIG_V31_ID = 0x1B93AD61
 
 
-
 OID_NAMES = {
     (2, 5, 4, 3): "CN", (2, 5, 4, 6): "C", (2, 5, 4, 7): "L",
     (2, 5, 4, 8): "ST", (2, 5, 4, 10): "O", (2, 5, 4, 11): "OU",
+    (1, 2, 840, 113549, 1, 9, 1): "EMAIL",
 }
 
 
@@ -94,7 +94,7 @@ def _parse_cert_pure_python(cert_bytes: bytes) -> Optional[Dict[str, str]]:
             return None
         pos = 0
         t0, v0, nxt = _read_tlv(tbs, pos)
-        if t0 == 0xA0:  # optional explicit version [0]
+        if t0 == 0xA0:
             pos = nxt
         t_ser, ser_b, pos = _read_tlv(tbs, pos)
         if t_ser != 0x02:
@@ -125,7 +125,6 @@ def _parse_cert_pure_python(cert_bytes: bytes) -> Optional[Dict[str, str]]:
     direct = _try_x509(cert_bytes)
     if direct and (direct["subject"] or direct["issuer"]):
         return direct
-    # Search inside PKCS7 SignedData [0] container for embedded X.509 certificate
     idx = cert_bytes.find(b"\xa0\x03\x02\x01\x02")
     if idx > 4:
         for back in range(max(0, idx - 12), idx):
@@ -134,6 +133,7 @@ def _parse_cert_pure_python(cert_bytes: bytes) -> Optional[Dict[str, str]]:
                 if res and (res["subject"] or res["issuer"]):
                     return res
     return None
+
 
 def _parse_cert_with_keytool(cert_bytes: bytes) -> Optional[Dict[str, str]]:
     keytool = shutil.which("keytool")
@@ -145,7 +145,7 @@ def _parse_cert_with_keytool(cert_bytes: bytes) -> Optional[Dict[str, str]]:
         os.write(fd, cert_bytes)
         os.close(fd)
         proc = subprocess.run(
-            [keytool, "-printcert", "-file", tmp_path],
+            [keytool, "-J-Duser.language=en", "-J-Duser.country=US", "-printcert", "-file", tmp_path],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -186,7 +186,6 @@ def _parse_cert_with_openssl(cert_bytes: bytes) -> Optional[Dict[str, str]]:
     if not openssl:
         return None
     try:
-        # Try DER directly first (v2/v3 certs), then PKCS7 DER (v1 .RSA)
         for fmt_cmd in (
             [openssl, "x509", "-inform", "DER", "-noout", "-subject", "-issuer", "-serial", "-dates", "-fingerprint", "-sha256"],
             None,
@@ -250,7 +249,7 @@ def _extract_v2_v3_certs(apk_path: Path) -> Tuple[List[str], List[Tuple[str, byt
                 return schemes, certs
             block_size = struct.unpack_from("<Q", footer, 0)[0]
             block_start = cd_offset - 8 - block_size
-            if block_start < 0 or block_size > 16 * 1024 * 1024:
+            if block_start < 0 or block_size < 24 or block_size > 16 * 1024 * 1024:
                 return schemes, certs
 
             f.seek(block_start + 8)
@@ -309,13 +308,26 @@ class SigningInspector(BaseInspector):
     description = "Inspect APK signing certificates (v1/v2/v3), fingerprints, and signature schemes"
     domains = ["Signing & Integrity"]
     catalog_ids = ["SIG-001", "SIG-002", "SIG-003", "SIG-004", "SIG-005", "SIG-006", "SIG-007"]
+    owned_layers = ["apk_zip"]
 
     def _emit_cert_findings(
-        self, uid: str, label: str, cert_bytes: bytes, findings: List[FindingItem], parsed_certs: List[Dict[str, str]]
-    ) -> None:
+        self,
+        uid: str,
+        label: str,
+        cert_bytes: bytes,
+        findings: List[FindingItem],
+        parsed_certs: List[Dict[str, str]],
+        seen_fps: Set[str],
+    ) -> bool:
         cinfo = _parse_cert_with_keytool(cert_bytes) or _parse_cert_with_openssl(cert_bytes) or _parse_cert_pure_python(cert_bytes)
         if not cinfo:
-            return
+            return False
+        fp = cinfo.get("sha256") or cinfo.get("serial") or cinfo.get("subject")
+        if fp and fp in seen_fps:
+            return False
+        if fp:
+            seen_fps.add(fp)
+
         cinfo["cert_file"] = label
         parsed_certs.append(cinfo)
         if cinfo.get("subject"):
@@ -357,6 +369,7 @@ class SigningInspector(BaseInspector):
             unit_id=uid, layer="apk_zip", title="Debug/TestKey Match",
             value="true" if is_debug_cert else "false", file_path=label,
         ))
+        return True
 
     def run(
         self,
@@ -371,34 +384,41 @@ class SigningInspector(BaseInspector):
 
         for unit in units:
             src = Path(unit.source_path) if unit.source_path else None
-            if not src or not src.is_file() or not zipfile.is_zipfile(src):
+            try:
+                if not src or not src.is_file() or not zipfile.is_zipfile(src):
+                    continue
+            except OSError:
                 continue
 
             v1_certs: List[str] = []
             parsed_certs: List[Dict[str, str]] = []
+            seen_fps: Set[str] = set()
 
-            with zipfile.ZipFile(src, "r") as zf:
-                for nm in sorted(zf.namelist()):
-                    low = nm.lower()
-                    if nm.startswith("META-INF/") and low.endswith((".rsa", ".dsa", ".ec")):
-                        v1_certs.append(nm)
-                        findings.append(FindingItem(
-                            catalog_id="SIG-001", domain="Signing & Integrity", subdomain="Certificates",
-                            unit_id=unit.unit_id, layer="apk_zip", title="Signature File (v1)",
-                            value=nm, file_path=str(src),
-                        ))
-                        self._emit_cert_findings(unit.unit_id, nm, zf.read(nm), findings, parsed_certs)
+            try:
+                with zipfile.ZipFile(src, "r") as zf:
+                    for nm in sorted(zf.namelist()):
+                        low = nm.lower()
+                        if nm.startswith("META-INF/") and low.endswith((".rsa", ".dsa", ".ec")):
+                            v1_certs.append(nm)
+                            findings.append(FindingItem(
+                                catalog_id="SIG-001", domain="Signing & Integrity", subdomain="Certificates",
+                                unit_id=unit.unit_id, layer="apk_zip", title="Signature File (v1)",
+                                value=nm, file_path=str(src),
+                            ))
+                            self._emit_cert_findings(unit.unit_id, nm, zf.read(nm), findings, parsed_certs, seen_fps)
+            except (zipfile.BadZipFile, OSError):
+                continue
 
             v23_schemes, v23_certs = _extract_v2_v3_certs(src)
-            if not v1_certs and v23_certs:
-                for idx, (label, der_bytes) in enumerate(v23_certs, start=1):
-                    lbl = f"{label}_cert{idx}"
+            for idx, (label, der_bytes) in enumerate(v23_certs, start=1):
+                lbl = f"{label}_cert{idx}"
+                emitted = self._emit_cert_findings(unit.unit_id, lbl, der_bytes, findings, parsed_certs, seen_fps)
+                if emitted or not v1_certs:
                     findings.append(FindingItem(
                         catalog_id="SIG-001", domain="Signing & Integrity", subdomain="Certificates",
                         unit_id=unit.unit_id, layer="apk_zip", title=f"Signature ({label})",
                         value=lbl, file_path=str(src),
                     ))
-                    self._emit_cert_findings(unit.unit_id, lbl, der_bytes, findings, parsed_certs)
 
             scheme_desc = f"v1_jar={bool(v1_certs)}, v2_v3_schemes={sorted(set(v23_schemes))}"
             findings.append(FindingItem(

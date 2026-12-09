@@ -19,6 +19,9 @@ class CommandRunner:
         self.timed_out = False
 
     def install_signal_handlers(self, on_interrupt: Optional[Callable[[int], None]] = None) -> None:
+        if threading.current_thread() is not threading.main_thread():
+            return
+
         def handler(signum, frame):
             self.interrupted = True
             if on_interrupt:
@@ -29,21 +32,30 @@ class CommandRunner:
         if hasattr(signal, "SIGTERM"):
             signal.signal(signal.SIGTERM, handler)
 
-    def terminate_active(self) -> None:
+    def terminate_active(self, force: bool = False) -> None:
         with self._proc_lock:
             proc = self._active_proc
             if proc and proc.poll() is None:
                 if is_windows():
                     try:
-                        proc.terminate()
-                    except Exception:
-                        pass
-                else:
-                    try:
-                        os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+                        subprocess.run(
+                            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            timeout=5,
+                        )
                     except Exception:
                         try:
-                            proc.terminate()
+                            proc.kill() if force else proc.terminate()
+                        except Exception:
+                            pass
+                else:
+                    sig = signal.SIGKILL if (force and hasattr(signal, "SIGKILL")) else signal.SIGTERM
+                    try:
+                        os.killpg(os.getpgid(proc.pid), sig)
+                    except Exception:
+                        try:
+                            proc.kill() if force else proc.terminate()
                         except Exception:
                             pass
 
@@ -110,7 +122,15 @@ class CommandRunner:
                     self.timed_out = True
                     lf.write(f"\n[DEXSECT TIMEOUT] Process exceeded {self.timeout_sec}s limit; terminating.\n")
                     lf.flush()
-                    self.terminate_active()
+                    self.terminate_active(force=False)
+                    try:
+                        proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        self.terminate_active(force=True)
+                        try:
+                            proc.wait(timeout=2.0)
+                        except subprocess.TimeoutExpired:
+                            pass
                     break
                 if on_tick:
                     on_tick()

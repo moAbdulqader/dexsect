@@ -1,3 +1,4 @@
+import re
 import struct
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -42,6 +43,8 @@ DT_RUNPATH = 29
 DT_GNU_HASH = 0x6FFFFEF5
 NT_GNU_BUILD_ID = 3
 
+JNI_UNI_RE = re.compile(r"_0([0-9a-fA-F]{4})")
+
 
 def demangle_jni_name(sym: str) -> str:
     if sym in ("JNI_OnLoad", "JNI_OnUnload"):
@@ -55,6 +58,12 @@ def demangle_jni_name(sym: str) -> str:
 
     ph = "\x00"
     body = body.replace("_1", ph).replace("_2", ";").replace("_3", "[")
+
+    def _uni_sub(m: re.Match) -> str:
+        ch = chr(int(m.group(1), 16))
+        return ph if ch == "_" else ch
+
+    body = JNI_UNI_RE.sub(_uni_sub, body)
     parts = [p.replace(ph, "_") for p in body.split("_")]
     if len(parts) >= 2:
         return f"{'.'.join(parts[:-1])}.{parts[-1]}({overload})"
@@ -90,7 +99,7 @@ def _extract_build_id(note_bytes: bytes, endian: str) -> Optional[str]:
 def _parse_phdrs(
     data: bytes, is_64: bool, endian: str, e_phoff: int, e_phentsize: int, e_phnum: int
 ) -> Tuple[List[Tuple[int, int, int]], List[Dict[str, int]], Dict[str, Any], Optional[str]]:
-    loads: List[Tuple[int, int, int]] = []  # (vaddr, filesz, offset)
+    loads: List[Tuple[int, int, int]] = []
     dynamics: List[Dict[str, int]] = []
     hardening: Dict[str, Any] = {"nx": None, "relro": False}
     build_id: Optional[str] = None
@@ -313,8 +322,8 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
                         if bid2:
                             info["build_id"] = bid2
 
-    # 2. PT_DYNAMIC Program Header Fallback (crucial for section-stripped .so!)
-    if not info["section_headers_present"] and dynamics and loads:
+    # 2. PT_DYNAMIC Program Header Fallback (handles stripped and partial-stripped .so)
+    if dynamics and loads and (not info["section_headers_present"] or (not needed and not exported)):
         for dyn_seg in dynamics:
             d_off = dyn_seg["offset"]
             d_sz = dyn_seg["filesz"]
@@ -350,7 +359,7 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
                     rp = _read_cstr(strtab, roff)
                     if rp and rp not in rpaths:
                         rpaths.append(rp)
-                if DT_SONAME in dyn_vals:
+                if DT_SONAME in dyn_vals and not info["soname"]:
                     info["soname"] = _read_cstr(strtab, dyn_vals[DT_SONAME])
 
                 symtab_off = _vaddr_to_offset(loads, dyn_vals[DT_SYMTAB]) if DT_SYMTAB in dyn_vals else None

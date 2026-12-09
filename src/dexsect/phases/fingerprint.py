@@ -58,13 +58,54 @@ def inspect_unity_meta_bytes(hdr: bytes) -> Dict[str, Any]:
     return {"encrypted": True, "metadata_version": None}
 
 
-
 def _is_elf_file(path: Path) -> bool:
     try:
         with path.open("rb") as f:
             return f.read(4) == b"\x7fELF"
     except OSError:
         return False
+
+
+def _classify_so_name(
+    so_low: str,
+    rel_so: str,
+    stored_path: str,
+    frameworks: Set[str],
+    packers: Set[str],
+    flutter_libs: List[str],
+    il2cpp_libs: List[str],
+    fw_so: List[str],
+    custom_so: List[str],
+) -> None:
+    for psig, plabel in PACKER_SO_SIGS.items():
+        if psig in so_low:
+            packers.add(f"{plabel} ({rel_so})")
+    if so_low in ("libflutter.so", "libapp.so"):
+        frameworks.add("Flutter")
+        if so_low == "libapp.so":
+            flutter_libs.append(stored_path)
+    elif any(k in so_low for k in ("libreactnative", "libhermes", "libjsc.so")):
+        frameworks.add("ReactNative")
+    elif so_low in ("libunity.so", "libil2cpp.so"):
+        frameworks.add("Unity")
+        if so_low == "libil2cpp.so":
+            il2cpp_libs.append(stored_path)
+    elif any(k in so_low for k in ("libmonodroid.so", "libmonosgen", "libxamarin")):
+        frameworks.add("Xamarin/.NET")
+    elif so_low in ("libue4.so", "libunreal.so"):
+        frameworks.add("UnrealEngine")
+    elif so_low == "libgodot_android.so":
+        frameworks.add("Godot")
+    elif so_low == "libnativescript.so":
+        frameworks.add("NativeScript")
+    elif so_low.startswith("libpython3"):
+        frameworks.add("Python(Chaquopy/Kivy)")
+
+    if any(so_low.startswith(pref) for pref in FRAMEWORK_SO_PREFIXES):
+        fw_so.append(rel_so)
+    else:
+        custom_so.append(stored_path)
+
 
 def fingerprint_unit(unit: ArtifactUnit) -> None:
     dec = Path(unit.decode_dir) if unit.decode_dir else None
@@ -101,53 +142,31 @@ def fingerprint_unit(unit: ArtifactUnit) -> None:
                 for so_ent in sorted(os.scandir(abi_ent.path), key=lambda e: e.name):
                     if not so_ent.is_file(follow_symlinks=False) or not so_ent.name.lower().endswith(".so"):
                         continue
-                    rel_so = f"lib/{abi_ent.name}/{so_ent.name}"
-                    low = so_ent.name.lower()
-                    for psig, plabel in PACKER_SO_SIGS.items():
-                        if psig in low:
-                            packers.add(f"{plabel} ({rel_so})")
-                    if low in ("libflutter.so", "libapp.so"):
-                        frameworks.add("Flutter")
-                        if low == "libapp.so":
-                            flutter_libs.append(so_ent.path)
-                    elif any(k in low for k in ("libreactnative", "libhermes", "libjsc.so")):
-                        frameworks.add("ReactNative")
-                    elif low in ("libunity.so", "libil2cpp.so"):
-                        frameworks.add("Unity")
-                        if low == "libil2cpp.so":
-                            il2cpp_libs.append(so_ent.path)
-                    elif any(k in low for k in ("libmonodroid.so", "libmonosgen", "libxamarin")):
-                        frameworks.add("Xamarin/.NET")
-                    elif low in ("libue4.so", "libunreal.so"):
-                        frameworks.add("UnrealEngine")
-                    elif low == "libgodot_android.so":
-                        frameworks.add("Godot")
-                    elif low == "libnativescript.so":
-                        frameworks.add("NativeScript")
-                    elif low.startswith("libpython3"):
-                        frameworks.add("Python(Chaquopy/Kivy)")
+                    _classify_so_name(
+                        so_ent.name.lower(),
+                        f"lib/{abi_ent.name}/{so_ent.name}",
+                        so_ent.path,
+                        frameworks, packers, flutter_libs, il2cpp_libs, fw_so, custom_so,
+                    )
 
-                    if any(low.startswith(pref) for pref in FRAMEWORK_SO_PREFIXES):
-                        fw_so.append(rel_so)
-                    else:
-                        custom_so.append(so_ent.path)
-
-            for root, _dirs, files in os.walk(dec):
-                rel_root = Path(root).relative_to(dec).as_posix()
-                if rel_root.startswith(("smali", "res", "META-INF", "lib")):
+        # Always walk decoded tree outside lib/ (assets/, jniLibs/, unknown/) even if lib/ is absent
+        for root, _dirs, files in os.walk(dec):
+            rel_root = Path(root).relative_to(dec).as_posix()
+            if rel_root.startswith(("smali", "res", "META-INF", "lib")):
+                continue
+            for fn in sorted(files):
+                fpath = Path(root) / fn
+                try:
+                    fsz = fpath.stat().st_size
+                except OSError:
                     continue
-                for fn in files:
-                    fpath = Path(root) / fn
-                    if fn.lower().endswith(".so") or (fpath.suffix == "" and fpath.stat().st_size >= 64 and _is_elf_file(fpath)):
-                        so_low = fn.lower()
-                        rel_so = fpath.relative_to(dec).as_posix()
-                        for psig, plabel in PACKER_SO_SIGS.items():
-                            if psig in so_low:
-                                packers.add(f"{plabel} ({rel_so})")
-                        if any(so_low.startswith(pref) for pref in FRAMEWORK_SO_PREFIXES):
-                            fw_so.append(rel_so)
-                        else:
-                            custom_so.append(str(fpath))
+                if fn.lower().endswith(".so") or (fpath.suffix == "" and fsz >= 64 and _is_elf_file(fpath)):
+                    _classify_so_name(
+                        fn.lower(),
+                        fpath.relative_to(dec).as_posix(),
+                        str(fpath),
+                        frameworks, packers, flutter_libs, il2cpp_libs, fw_so, custom_so,
+                    )
 
         assets_dir = dec / "assets"
         if assets_dir.is_dir():
@@ -203,38 +222,45 @@ def fingerprint_unit(unit: ArtifactUnit) -> None:
                             xamarin_blobs.append(str(fn))
 
     elif src and src.is_file() and zipfile.is_zipfile(src):
-        # Fast direct-ZIP fingerprinting without prior decode!
         with zipfile.ZipFile(src, "r") as zf:
+            names_list = zf.namelist()
+            names_low = {n.lower() for n in names_list}
+            has_cap_cfg = ("assets/capacitor.config.json" in names_low) or ("res/xml/config.xml" in names_low)
+            has_public = any(n.startswith("assets/public/") for n in names_low)
+            if has_public and has_cap_cfg:
+                frameworks.add("Capacitor")
+                web_dirs.append("zip://assets/public")
+
             for zi in zf.infolist():
                 nm = zi.filename
                 low = nm.lower()
                 if nm.startswith("kotlin/"):
                     has_kotlin = True
-                elif nm.startswith("lib/") and low.endswith(".so"):
+                elif low.endswith(".so") and not low.startswith(("res/", "meta-inf/")):
                     parts = nm.split("/")
-                    if len(parts) >= 3:
-                        abi, so_name = parts[1], parts[-1]
-                        abis.add(abi)
-                        so_low = so_name.lower()
-                        for psig, plabel in PACKER_SO_SIGS.items():
-                            if psig in so_low:
-                                packers.add(f"{plabel} ({nm})")
-                        if so_low in ("libflutter.so", "libapp.so"):
-                            frameworks.add("Flutter")
-                        elif any(k in so_low for k in ("libreactnative", "libhermes", "libjsc.so")):
-                            frameworks.add("ReactNative")
-                        elif so_low in ("libunity.so", "libil2cpp.so"):
-                            frameworks.add("Unity")
-                        elif any(k in so_low for k in ("libmonodroid.so", "libmonosgen")):
-                            frameworks.add("Xamarin/.NET")
-                        if any(so_low.startswith(pref) for pref in FRAMEWORK_SO_PREFIXES):
-                            fw_so.append(nm)
-                        else:
-                            custom_so.append(nm)
+                    if nm.startswith("lib/") and len(parts) >= 3:
+                        abis.add(parts[1])
+                    _classify_so_name(
+                        parts[-1].lower(), nm, nm,
+                        frameworks, packers, flutter_libs, il2cpp_libs, fw_so, custom_so,
+                    )
                 elif low.startswith("assets/flutter_assets/"):
                     frameworks.add("Flutter")
+                    flutter_assets_dir = flutter_assets_dir or "zip://assets/flutter_assets"
                 elif low.startswith("assets/www/"):
                     frameworks.add("Cordova/Ionic")
+                    if "zip://assets/www" not in web_dirs:
+                        web_dirs.append("zip://assets/www")
+                elif low.startswith("assets/bin/data/"):
+                    frameworks.add("Unity")
+                    if low.endswith(".dll") and "bin/data/managed" in low:
+                        unity_dlls.append(f"zip://{nm}")
+                elif low.startswith("assemblies/"):
+                    frameworks.add("Xamarin/.NET")
+                    if low.endswith(".dll"):
+                        xamarin_dlls.append(f"zip://{nm}")
+                    elif Path(low).name in ("assemblies.blob", "assemblies.manifest"):
+                        xamarin_blobs.append(f"zip://{nm}")
                 elif low == "assets/index.android.bundle" or low.endswith((".bundle", ".hbc")):
                     frameworks.add("ReactNative")
                     with zf.open(zi) as zf_f:
@@ -243,6 +269,7 @@ def fingerprint_unit(unit: ArtifactUnit) -> None:
                     rn_bundles.append(b_info)
                 elif low.endswith("global-metadata.dat"):
                     frameworks.add("Unity")
+                    unity_meta_path = f"zip://{nm}"
                     with zf.open(zi) as zf_f:
                         unity_meta_info = inspect_unity_meta_bytes(zf_f.read(8))
 

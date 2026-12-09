@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -9,6 +10,9 @@ from ..storage.findings_db import FindingsDB
 
 HIGH_SEVERITY_CIDS = {"SEC-001", "SEC-003", "SEC-004", "SEC-008", "ACT-005", "CFG-004", "CFG-005", "SIG-006"}
 MEDIUM_SEVERITY_CIDS = {"SEC-002", "SEC-005", "SEC-006", "SEC-007", "PER-011", "REF-001", "REF-003", "NAT-003", "COD-GAP-001", "COD-GAP-002"}
+
+PRIORITY_HIGH_GROUP = ["SEC-*", "SIG-006", "ACT-005", "SRV-002", "REC-002", "PRO-003", "CFG-004", "CFG-005"]
+PRIORITY_OTHER_GROUP = ["PER-011", "REF-001", "REF-003", "NAT-003", "COD-GAP-*", "CUSTOM-*"]
 
 
 def _sarif_level(cid: str, value: str) -> str:
@@ -34,12 +38,11 @@ def generate_sarif_report(state: WorkspaceState, db: FindingsDB, out_path: Path,
         except Exception:
             pass
 
-    target_cids = [
-        "SEC-*", "ACT-005", "SRV-002", "REC-002", "PRO-003",
-        "CFG-004", "CFG-005", "PER-011", "SIG-006",
-        "REF-001", "REF-003", "NAT-003", "COD-GAP-*", "CUSTOM-*",
-    ]
-    rows = db.query_findings(catalog_ids=target_cids, limit=5000)
+    high_rows = db.query_findings(catalog_ids=PRIORITY_HIGH_GROUP, limit=3000)
+    rem_budget = max(500, 5000 - len(high_rows))
+    other_rows = db.query_findings(catalog_ids=PRIORITY_OTHER_GROUP, limit=rem_budget)
+    rows = high_rows + other_rows
+
     if not include_noise:
         rows = [r for r in rows if r.get("scope") != "boilerplate"]
 
@@ -52,10 +55,12 @@ def generate_sarif_report(state: WorkspaceState, db: FindingsDB, out_path: Path,
         lvl = _sarif_level(cid, r["value"])
         if cid not in rules_map:
             spec = cat_specs.get(cid, {})
+            raw_rname = spec.get("name", r.get("title") or cid)
+            clean_rname = re.sub(r"[^A-Za-z0-9]", "", raw_rname) or cid
             rules_map[cid] = {
                 "id": cid,
-                "name": spec.get("name", r.get("title") or cid).replace(" ", ""),
-                "shortDescription": {"text": spec.get("name", r.get("title") or cid)},
+                "name": clean_rname,
+                "shortDescription": {"text": raw_rname},
                 "fullDescription": {"text": spec.get("description", r.get("title") or cid)},
                 "defaultConfiguration": {"level": lvl},
                 "properties": {
@@ -68,7 +73,7 @@ def generate_sarif_report(state: WorkspaceState, db: FindingsDB, out_path: Path,
         try:
             rel_uri = Path(raw_fp).relative_to(state.root).as_posix()
         except Exception:
-            rel_uri = raw_fp.replace(ws_root_str, "").lstrip("/\\") or "workspace.json"
+            rel_uri = raw_fp.replace(ws_root_str, "").lstrip("/\\").replace("\\", "/") or "workspace.json"
 
         line_no = max(1, int(r.get("line_no") or 1))
         results.append({

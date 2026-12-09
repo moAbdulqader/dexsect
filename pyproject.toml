@@ -4,10 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dexsect"
-version = "4.1.0"
+version = "4.2.0"
 description = "Cross-Platform Android APK/Bundle Unpacking, Catalog-Driven Static Inspection & Reporting Toolkit"
 readme = "README.md"
-authors = [{ name = "0xMohammad (Al-Azzi)" }]
+authors = [{ name = "0xMohammad (Al-Azzi)", email = "mohammed_abdulqader@proton.me" }]
+maintainers = [{ name = "moAbdulqader", email = "mohammed_abdulqader@proton.me" }]
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -23,6 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Security",
     "Topic :: Software Development :: Disassemblers",
 ]

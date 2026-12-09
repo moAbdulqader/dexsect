@@ -4,16 +4,16 @@
 
 | Version | Supported |
 | :--- | :---: |
-| `4.1.x` | Yes |
-| `4.0.x` | Security fixes only |
-| `< 4.0` | No |
+| `4.2.x` | Yes |
+| `4.1.x` | Security fixes only |
+| `<= 4.0.x` | No |
 
 ## Threat Model & Safe Handling Notice
 
 DexSect analyzes **untrusted third-party Android binaries** (`.apk`, `.xapk`, `.dex`, `.so`, `.xml`, SQLite `.db`, `.js.map`).
-* All binary parsers (`axml.py`, `elf.py`, `bundle.py`) are pure Python and enforce bounds/size checks (including Zip Bomb limits and path-traversal guards).
-* Embedded SQLite databases are always opened in **read-only URI mode** (`?mode=ro`).
-* External tools (`apktool`, `jadx`, `blutter`, `Il2CppDumper`, `hermes-dec`) execute as bounded child processes with configurable `--timeout`. Always run static inspection inside a dedicated VM/container when analyzing potentially hostile malware samples.
+* All binary parsers (`axml.py`, `elf.py`, `bundle.py`) are pure Python and enforce bounds/size checks (including Zip Bomb limits and strict `is_relative_to()` path-traversal guards).
+* Embedded SQLite databases and read-only query/report operations open databases in **read-only URI mode** (`?mode=ro`).
+* External tools (`apktool`, `jadx`, `blutter`, `Il2CppDumper`, `hermes-dec`) execute as bounded child processes with configurable `--timeout` and full process-tree termination on abort/timeout. Always run static inspection inside a dedicated VM/container when analyzing potentially hostile malware samples.
 
 ## Reporting a Vulnerability
 

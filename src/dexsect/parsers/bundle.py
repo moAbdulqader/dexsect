@@ -1,6 +1,8 @@
 import io
 import json
 import re
+import shutil
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
@@ -15,6 +17,7 @@ LANG_SPLIT_RE = re.compile(r"(?:^|[._-])config\.([a-z]{2,3})(?:[_-][a-zA-Z0-9]+)
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 MAX_SINGLE_APK_BYTES = 2 * 1024 * 1024 * 1024     # 2 GB
 MAX_BUNDLE_TOTAL_BYTES = 4 * 1024 * 1024 * 1024   # 4 GB
+IN_MEM_PEEK_LIMIT = 32 * 1024 * 1024              # 32 MB
 
 
 @dataclass
@@ -99,11 +102,23 @@ def peek_package_identity(input_path: Path) -> Tuple[str, str]:
             if not base_name and apk_entries:
                 base_name = max(apk_entries, key=lambda n: zf.getinfo(n).file_size)
             if base_name:
-                with zipfile.ZipFile(io.BytesIO(zf.read(base_name)), "r") as bzf:
-                    if "AndroidManifest.xml" in bzf.namelist():
-                        pkg, ver = _read_manifest_pkg_ver(bzf.read("AndroidManifest.xml"))
-                        if pkg:
-                            return pkg, ver
+                binfo = zf.getinfo(base_name)
+                if binfo.file_size <= IN_MEM_PEEK_LIMIT:
+                    with zipfile.ZipFile(io.BytesIO(zf.read(base_name)), "r") as bzf:
+                        if "AndroidManifest.xml" in bzf.namelist():
+                            pkg, ver = _read_manifest_pkg_ver(bzf.read("AndroidManifest.xml"))
+                            if pkg:
+                                return pkg, ver
+                else:
+                    with tempfile.TemporaryFile() as tf:
+                        with zf.open(base_name, "r") as src_f:
+                            shutil.copyfileobj(src_f, tf, length=1024 * 512)
+                        tf.seek(0)
+                        with zipfile.ZipFile(tf, "r") as bzf:
+                            if "AndroidManifest.xml" in bzf.namelist():
+                                pkg, ver = _read_manifest_pkg_ver(bzf.read("AndroidManifest.xml"))
+                                if pkg:
+                                    return pkg, ver
     except Exception:
         pass
     return input_path.stem, ""
@@ -149,6 +164,7 @@ def extract_apk_units(
         )
 
     extract_dir.mkdir(parents=True, exist_ok=True)
+    extract_root_res = extract_dir.resolve()
     metadata = None
 
     with zf_ctx as zf:
@@ -167,9 +183,11 @@ def extract_apk_units(
         total_written = 0
         for member in sorted(apk_members):
             safe_rel = Path(member.lstrip("/\\"))
-            if ".." in safe_rel.parts:
+            if safe_rel.is_absolute() or safe_rel.drive or ".." in safe_rel.parts:
                 continue
-            target = extract_dir / safe_rel
+            target = (extract_dir / safe_rel).resolve()
+            if not target.is_relative_to(extract_root_res):
+                continue
             target.parent.mkdir(parents=True, exist_ok=True)
             if not target.exists():
                 written_member = 0

@@ -91,14 +91,16 @@ class RunsRegistry:
         resolved = str(ws_path.resolve())
         m = SEQ_DIR_RE.match(ws_path.name)
         seq = int(m.group(1)) if m else None
-        entries = [e for e in self._load() if e.get("path") != resolved]
+        raw_entries = self._load()
+        prev = next((e for e in raw_entries if e.get("path") == resolved), {})
+        entries = [e for e in raw_entries if e.get("path") != resolved]
         entries.append({
             "seq": seq,
             "name": ws_path.name,
             "path": resolved,
-            "target": target_input,
-            "package": package,
-            "version": version,
+            "target": target_input or prev.get("target", ""),
+            "package": package or prev.get("package", ""),
+            "version": version or prev.get("version", ""),
             "status": status,
             "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "ts": time.time(),
@@ -115,10 +117,15 @@ class RunsRegistry:
 
         if runs_root and runs_root.is_dir():
             for d in sorted(runs_root.iterdir()):
-                if d.is_dir() and (d / "workspace.json").is_file():
+                ws_json = d / "workspace.json"
+                if d.is_dir() and ws_json.is_file():
                     rp = str(d.resolve())
                     if rp not in by_path:
                         m = SEQ_DIR_RE.match(d.name)
+                        try:
+                            mtime = ws_json.stat().st_mtime
+                        except OSError:
+                            mtime = d.stat().st_mtime
                         by_path[rp] = {
                             "seq": int(m.group(1)) if m else None,
                             "name": d.name,
@@ -127,8 +134,8 @@ class RunsRegistry:
                             "package": "",
                             "version": "",
                             "status": "INDEXED",
-                            "updated_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(d.stat().st_mtime)),
-                            "ts": d.stat().st_mtime,
+                            "updated_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mtime)),
+                            "ts": mtime,
                         }
         return sorted(by_path.values(), key=lambda x: x.get("ts", 0), reverse=True)
 
@@ -140,7 +147,12 @@ class RunsRegistry:
             ]
             if local_dirs:
                 if raw_target.lower() == "latest":
-                    return max(local_dirs, key=lambda d: d.stat().st_mtime).resolve()
+                    def _ws_mtime(d: Path) -> float:
+                        try:
+                            return (d / "workspace.json").stat().st_mtime
+                        except OSError:
+                            return d.stat().st_mtime
+                    return max(local_dirs, key=_ws_mtime).resolve()
                 if raw_target.isdigit():
                     prefix = f"{int(raw_target):02d}_"
                     matches = sorted(d for d in local_dirs if d.name.startswith(prefix))

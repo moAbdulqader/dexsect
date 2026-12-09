@@ -9,13 +9,13 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 
 CTRL_BYTES_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffd]")
+FTS_CLEAN_TOKEN_RE = re.compile(r"^[A-Za-z0-9]{3,}$")
 
 
 def _clean_db_text(val: Any) -> str:
     if val is None:
         return ""
     return CTRL_BYTES_RE.sub("", str(val))
-
 
 
 _CATALOG_REL_CACHE: Optional[Dict[str, str]] = None
@@ -59,18 +59,36 @@ class FindingItem:
 
 
 class FindingsDB:
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, read_only: bool = False) -> None:
         self.db_path = db_path
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(self.db_path))
-        self.conn.row_factory = sqlite3.Row
+        self.read_only = read_only
         self.has_fts5 = False
-        self._init_schema()
+        if read_only and db_path.is_file():
+            self.conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+            self.conn.row_factory = sqlite3.Row
+            self._probe_fts_readonly()
+        else:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            self.conn = sqlite3.connect(str(self.db_path))
+            self.conn.row_factory = sqlite3.Row
+            self._init_schema()
+
+    def _probe_fts_readonly(self) -> None:
+        try:
+            row = self.conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='findings_fts'"
+            ).fetchone()
+            self.has_fts5 = bool(row)
+        except sqlite3.Error:
+            self.has_fts5 = False
 
     def _init_schema(self) -> None:
         cur = self.conn.cursor()
-        cur.execute("PRAGMA journal_mode=WAL;")
-        cur.execute("PRAGMA synchronous=NORMAL;")
+        try:
+            cur.execute("PRAGMA journal_mode=WAL;")
+            cur.execute("PRAGMA synchronous=NORMAL;")
+        except sqlite3.OperationalError:
+            pass
         cur.execute(
             """
             CREATE TABLE IF NOT EXISTS findings (
@@ -142,7 +160,7 @@ class FindingsDB:
         self.conn.commit()
 
     def rebuild_fts(self) -> None:
-        if self.has_fts5:
+        if self.has_fts5 and not self.read_only:
             cur = self.conn.cursor()
             cur.execute("INSERT INTO findings_fts(findings_fts) VALUES('rebuild');")
             cur.execute("INSERT INTO strings_fts(strings_fts) VALUES('rebuild');")
@@ -154,20 +172,43 @@ class FindingsDB:
         cur.execute("DELETE FROM strings_index;")
         self.conn.commit()
 
-    def clear_inspectors_catalog_ids(self, catalog_ids: Sequence[str]) -> None:
+    def clear_strings_index(self, unit_id: Optional[str] = None) -> None:
+        cur = self.conn.cursor()
+        if unit_id:
+            cur.execute("DELETE FROM strings_index WHERE unit_id = ?;", (unit_id,))
+        else:
+            cur.execute("DELETE FROM strings_index;")
+        self.conn.commit()
+
+    def clear_inspectors_catalog_ids(
+        self,
+        catalog_ids: Sequence[str],
+        unit_id: Optional[str] = None,
+        layers: Optional[Sequence[str]] = None,
+    ) -> None:
         if not catalog_ids:
             return
-        clauses = []
+        cid_clauses = []
         params: List[str] = []
         for cid in catalog_ids:
             if cid.endswith("*"):
-                clauses.append("catalog_id LIKE ?")
+                cid_clauses.append("catalog_id LIKE ?")
                 params.append(cid[:-1] + "%")
             else:
-                clauses.append("catalog_id = ?")
+                cid_clauses.append("catalog_id = ?")
                 params.append(cid)
+
+        parts = ["(" + " OR ".join(cid_clauses) + ")"]
+        if unit_id:
+            parts.append("unit_id = ?")
+            params.append(unit_id)
+        if layers:
+            ph = ",".join("?" for _ in layers)
+            parts.append(f"LOWER(COALESCE(layer, '')) IN ({ph})")
+            params.extend([ly.lower() for ly in layers])
+
         cur = self.conn.cursor()
-        cur.execute(f"DELETE FROM findings WHERE {' OR '.join(clauses)};", params)
+        cur.execute(f"DELETE FROM findings WHERE {' AND '.join(parts)};", params)
         self.conn.commit()
 
     def insert_findings(self, items: Iterable[FindingItem], rebuild_fts: bool = False) -> int:
@@ -274,15 +315,11 @@ class FindingsDB:
             params.extend([cf.lower() for cf in confidences])
 
         if text_query:
-            if self.has_fts5 and not any(ch in text_query for ch in ('"', "*", ":", "-", ".", "/", "@")):
-                clauses.append("f.id IN (SELECT rowid FROM findings_fts WHERE findings_fts MATCH ?)")
-                params.append(f'"{text_query}"')
-            else:
-                like_q = f"%{text_query}%"
-                clauses.append(
-                    "(f.value LIKE ? OR f.title LIKE ? OR f.file_path LIKE ? OR f.class_name LIKE ? OR f.extra_json LIKE ?)"
-                )
-                params.extend([like_q, like_q, like_q, like_q, like_q])
+            like_q = f"%{text_query}%"
+            clauses.append(
+                "(f.value LIKE ? OR f.title LIKE ? OR f.file_path LIKE ? OR f.class_name LIKE ? OR f.extra_json LIKE ?)"
+            )
+            params.extend([like_q, like_q, like_q, like_q, like_q])
 
         where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         sql = f"""
@@ -334,9 +371,9 @@ class FindingsDB:
         clauses: List[str] = []
         params: List[Any] = []
         if text_query:
-            if self.has_fts5 and not any(ch in text_query for ch in ('"', "*", ":", "-", ".", "/", "@")):
+            if self.has_fts5 and FTS_CLEAN_TOKEN_RE.match(text_query):
                 clauses.append("id IN (SELECT rowid FROM strings_fts WHERE strings_fts MATCH ?)")
-                params.append(f'"{text_query}"')
+                params.append(f'"{text_query}"*')
             else:
                 clauses.append("value LIKE ?")
                 params.append(f"%{text_query}%")
@@ -370,6 +407,12 @@ class FindingsDB:
     def _strings_count(self) -> int:
         row = self.conn.execute("SELECT COUNT(*) AS cnt FROM strings_index").fetchone()
         return int(row["cnt"]) if row else 0
+
+    def counts_by_scope(self) -> Dict[str, int]:
+        rows = self.conn.execute(
+            "SELECT COALESCE(scope, 'app') AS sc, COUNT(*) AS cnt FROM findings GROUP BY COALESCE(scope, 'app')"
+        ).fetchall()
+        return {r["sc"]: int(r["cnt"]) for r in rows}
 
     def summary_by_catalog(self) -> List[Dict[str, Any]]:
         rows = [
@@ -437,10 +480,11 @@ def format_findings_output(rows: List[Dict[str, Any]], fmt: str) -> str:
         ]
         for r in rows:
             val = str(r["value"]).replace("|", "\\|").replace("\n", " ")[:120]
-            fp = str(r.get("file_path") or "").replace("|", "\\|")
+            ttl = str(r.get("title") or "-").replace("|", "\\|").replace("\n", " ")
+            fp = str(r.get("file_path") or "").replace("|", "\\|").replace("\n", " ")
             lines.append(
                 f"| `{r['catalog_id']}` | `{r['unit_id']}` | `{r.get('layer') or '-'}` | "
-                f"{r.get('title') or '-'} | `{val}` | `{fp}` | {r.get('line_no') or 0} |"
+                f"{ttl} | `{val}` | `{fp}` | {r.get('line_no') or 0} |"
             )
         return "\n".join(lines)
 

@@ -8,6 +8,7 @@ from typing import List, Optional, Set, Tuple
 ASCII_STR_RE = re.compile(rb"[\x20-\x7e]{5,}")
 UTF8_WIDE_RE = re.compile(rb"(?:[\x20-\x7e]|[\xc2-\xf4][\x80-\xbf]{1,3}){5,}")
 UTF16LE_STR_RE = re.compile(rb"(?:[\x20-\x7e]\x00){6,}")
+UTF16LE_TAIL_RE = re.compile(rb"(?:[\x20-\x7e]\x00)+[\x20-\x7e]?$")
 
 
 def safe_slug(name: str, max_len: int = 56, fallback: str = "item") -> str:
@@ -87,13 +88,19 @@ def extract_strings_chunked(file_path: Path, max_strings: int = 60000) -> List[s
                     break
                 buf = tail + chunk
                 matches = UTF8_WIDE_RE.findall(buf)
-                if chunk and (0x20 <= chunk[-1] <= 0x7E or chunk[-1] >= 0x80) and matches:
-                    tail = matches.pop()
-                    if len(tail) > 512:
-                        matches.append(tail)
-                        tail = b""
-                else:
-                    tail = b""
+                tail = b""
+
+                if len(chunk) == chunk_size:
+                    if (0x20 <= chunk[-1] <= 0x7E or chunk[-1] >= 0x80) and matches and buf.endswith(matches[-1]):
+                        cand = matches.pop()
+                        if len(cand) <= 512:
+                            tail = cand
+                        else:
+                            matches.append(cand)
+                    else:
+                        u16_tail = UTF16LE_TAIL_RE.search(buf[-512:])
+                        if u16_tail and len(u16_tail.group(0)) <= 512:
+                            tail = u16_tail.group(0)
 
                 for m in matches:
                     try:
@@ -104,13 +111,20 @@ def extract_strings_chunked(file_path: Path, max_strings: int = 60000) -> List[s
                         break
 
                 if len(results) < max_strings:
-                    for wm in UTF16LE_STR_RE.findall(buf):
+                    scan_u16_buf = buf[: len(buf) - len(tail)] if (tail and UTF16LE_TAIL_RE.match(tail)) else buf
+                    for wm in UTF16LE_STR_RE.findall(scan_u16_buf):
                         _add(wm.decode("utf-16-le", errors="ignore"))
                         if len(results) >= max_strings:
                             break
 
             if tail and len(results) < max_strings:
-                _add(tail.decode("utf-8", errors="ignore"))
+                u16_left = UTF16LE_STR_RE.findall(tail)
+                if u16_left:
+                    for wm in u16_left:
+                        _add(wm.decode("utf-16-le", errors="ignore"))
+                else:
+                    for m in UTF8_WIDE_RE.findall(tail):
+                        _add(m.decode("utf-8", errors="ignore"))
     except OSError:
         pass
     return results
@@ -122,9 +136,35 @@ def pure_js_beautify(js_text: str, max_bytes: int = 8 * 1024 * 1024) -> str:
     out: List[str] = []
     indent = 0
     in_str: Optional[str] = None
+    in_line_comment = False
+    in_block_comment = False
     escaped = False
+    n = len(js_text)
+    i = 0
 
-    for ch in js_text:
+    while i < n:
+        ch = js_text[i]
+        nxt = js_text[i + 1] if i + 1 < n else ""
+
+        if in_line_comment:
+            out.append(ch)
+            if ch == "\n":
+                in_line_comment = False
+                if indent > 0:
+                    out.append("  " * indent)
+            i += 1
+            continue
+
+        if in_block_comment:
+            out.append(ch)
+            if ch == "*" and nxt == "/":
+                out.append("/")
+                in_block_comment = False
+                i += 2
+                continue
+            i += 1
+            continue
+
         if in_str is not None:
             out.append(ch)
             if escaped:
@@ -133,7 +173,20 @@ def pure_js_beautify(js_text: str, max_bytes: int = 8 * 1024 * 1024) -> str:
                 escaped = True
             elif ch == in_str:
                 in_str = None
+            i += 1
             continue
+
+        if ch == "/" and nxt == "/":
+            in_line_comment = True
+            out.append("//")
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            in_block_comment = True
+            out.append("/*")
+            i += 2
+            continue
+
         if ch in ("'", '"', "`"):
             in_str = ch
             out.append(ch)
@@ -147,4 +200,5 @@ def pure_js_beautify(js_text: str, max_bytes: int = 8 * 1024 * 1024) -> str:
             out.append(";\n" + ("  " * indent))
         else:
             out.append(ch)
+        i += 1
     return "".join(out)

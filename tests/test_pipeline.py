@@ -7,7 +7,7 @@ from dexsect.cli import _find_first_positional, main as cli_main
 from dexsect.core.config import RunConfig
 from dexsect.core.context import ArtifactUnit, PipelineContext, WorkspaceState
 from dexsect.core.pipeline import PipelineEngine, build_default_registry, resolve_phases
-from dexsect.phases.fingerprint import HERMES_MAGIC, UNITY_METADATA_MAGIC, fingerprint_unit, inspect_hermes_bytes, inspect_unity_meta_bytes
+from dexsect.phases.fingerprint import HERMES_MAGIC, UNITY_METADATA_MAGIC, inspect_hermes_bytes, inspect_unity_meta_bytes
 from dexsect.plugins.base import BaseAnalysisPlugin
 
 

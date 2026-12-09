@@ -3,7 +3,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import sys
 import tarfile
 import time
@@ -110,6 +109,50 @@ def _short_path(path: Path, base: Optional[Path] = None) -> str:
         return str(path.relative_to(base or Path.cwd()))
     except ValueError:
         return str(path)
+
+
+def _warn_unknown_locale(lang: str, quiet: bool) -> None:
+    if quiet or not lang:
+        return
+    clean = lang.strip().lower()
+    if clean not in available_locales():
+        print(f"[WARN] Locale '{lang}' not found; falling back to 'en'.", file=sys.stderr)
+
+
+def _register_workspace_run(state: WorkspaceState) -> None:
+    pkg_hint = ""
+    ver_hint = ""
+    db_p = state.root / "10_Analysis" / "findings.db"
+    if db_p.is_file():
+        try:
+            db = FindingsDB(db_p, read_only=True)
+            try:
+                p_rows = db.query_findings(catalog_ids=["APP-001"], limit=1)
+                v_rows = db.query_findings(catalog_ids=["APP-003"], limit=1)
+                if p_rows:
+                    pkg_hint = p_rows[0]["value"]
+                if v_rows:
+                    ver_hint = v_rows[0]["value"]
+            finally:
+                db.close()
+        except Exception:
+            pass
+    if not pkg_hint:
+        tgt_raw = str(state.data.get("target_input", ""))
+        if tgt_raw and Path(tgt_raw).is_file():
+            pkg_hint, ver_hint = peek_package_identity(Path(tgt_raw))
+    if not pkg_hint:
+        units = state.get_units()
+        if units:
+            pkg_hint = units[0].name
+
+    RunsRegistry().register(
+        state.root,
+        target_input=str(state.data.get("target_input", "")),
+        package=pkg_hint,
+        version=ver_hint,
+        status="COMPLETED" if not state.data.get("errors") else "WITH_WARNINGS",
+    )
 
 
 def _add_common_flags(p: argparse.ArgumentParser) -> None:
@@ -756,7 +799,7 @@ def _cmd_query(args: argparse.Namespace, runs_root: Path) -> int:
         print(f"[ERROR] findings.db not found for '{args.target}'. Run 'dexsect inspect {args.target}' first.", file=sys.stderr)
         return 1
 
-    db = FindingsDB(db_path)
+    db = FindingsDB(db_path, read_only=True)
     try:
         if args.summary:
             sum_rows = db.summary_by_catalog()
@@ -786,18 +829,22 @@ def _cmd_query(args: argparse.Namespace, runs_root: Path) -> int:
         confs = [x.strip() for x in args.confidence.split(",") if x.strip()]
         lim = None if args.limit == 0 else args.limit
 
-        rows = db.query_findings(
-            catalog_ids=cids or None,
-            domains=doms or None,
-            unit_ids=uids or None,
-            layers=lyrs or None,
-            scopes=scps or None,
-            confidences=confs or None,
-            text_query=args.match,
-            regex_pattern=args.regex,
-            limit=lim,
-            unique_only=args.unique,
-        )
+        try:
+            rows = db.query_findings(
+                catalog_ids=cids or None,
+                domains=doms or None,
+                unit_ids=uids or None,
+                layers=lyrs or None,
+                scopes=scps or None,
+                confidences=confs or None,
+                text_query=args.match,
+                regex_pattern=args.regex,
+                limit=lim,
+                unique_only=args.unique,
+            )
+        except re.error as exc:
+            print(f"[ERROR] Invalid regex pattern: {exc}", file=sys.stderr)
+            return 1
     finally:
         db.close()
 
@@ -826,34 +873,38 @@ def _cmd_search(args: argparse.Namespace, runs_root: Path) -> int:
     confs = [x.strip() for x in args.confidence.split(",") if x.strip()]
     lim = None if args.limit == 0 else args.limit
 
-    db = FindingsDB(db_path)
+    db = FindingsDB(db_path, read_only=True)
     try:
-        if args.strings:
-            rows = db.search_strings(
-                text_query=None if args.regex else args.query_text,
-                regex_pattern=args.query_text if args.regex else None,
-                unit_ids=uids or None,
-                layers=lyrs or None,
-                limit=lim,
-                unique_only=args.unique,
-            )
-            for r in rows:
-                r.setdefault("catalog_id", "STR-001")
-                r.setdefault("domain", "Strings & Constants")
-                r.setdefault("title", "String")
-                r.setdefault("scope", "app")
-                r.setdefault("confidence", "low")
-        else:
-            rows = db.query_findings(
-                unit_ids=uids or None,
-                layers=lyrs or None,
-                scopes=scps or None,
-                confidences=confs or None,
-                text_query=None if args.regex else args.query_text,
-                regex_pattern=args.query_text if args.regex else None,
-                limit=lim,
-                unique_only=args.unique,
-            )
+        try:
+            if args.strings:
+                rows = db.search_strings(
+                    text_query=None if args.regex else args.query_text,
+                    regex_pattern=args.query_text if args.regex else None,
+                    unit_ids=uids or None,
+                    layers=lyrs or None,
+                    limit=lim,
+                    unique_only=args.unique,
+                )
+                for r in rows:
+                    r.setdefault("catalog_id", "STR-001")
+                    r.setdefault("domain", "Strings & Constants")
+                    r.setdefault("title", "String")
+                    r.setdefault("scope", "app")
+                    r.setdefault("confidence", "low")
+            else:
+                rows = db.query_findings(
+                    unit_ids=uids or None,
+                    layers=lyrs or None,
+                    scopes=scps or None,
+                    confidences=confs or None,
+                    text_query=None if args.regex else args.query_text,
+                    regex_pattern=args.query_text if args.regex else None,
+                    limit=lim,
+                    unique_only=args.unique,
+                )
+        except re.error as exc:
+            print(f"[ERROR] Invalid regex pattern: {exc}", file=sys.stderr)
+            return 1
     finally:
         db.close()
 
@@ -932,9 +983,12 @@ def _resolve_output_dir(target: Path, explicit_out: Optional[str], runs_root: Pa
     if resume:
         pkg, _ = peek_package_identity(target)
         pkg_slug = safe_slug(pkg, max_len=64, fallback=safe_slug(target.stem))
+        slug_rx = re.compile(rf"^\d+_{re.escape(pkg_slug)}(?:_|-|$)")
         for r in RunsRegistry().list_runs(runs_root):
             rp = Path(r["path"])
-            if rp.is_dir() and (f"_{pkg_slug}" in rp.name or r.get("target") == str(target)):
+            if not rp.is_dir():
+                continue
+            if slug_rx.match(rp.name) or (pkg and r.get("package") == pkg) or r.get("target") == str(target):
                 return rp
     return _build_numbered_run_dir(target, runs_root)
 
@@ -950,17 +1004,6 @@ def _print_clean_summary(
     c = Colors(enabled=sys.stdout.isatty() and not os.environ.get("NO_COLOR") and not no_color)
     ws_short = _short_path(state.root)
     m = SEQ_DIR_RE.match(state.root.name)
-    pkg_hint = ""
-    units = state.get_units()
-    if units:
-        pkg_hint = units[0].name
-    RunsRegistry().register(
-        state.root,
-        target_input=str(state.data.get("target_input", "")),
-        package=pkg_hint,
-        version="",
-        status="COMPLETED" if not state.data.get("errors") else "WITH_WARNINGS",
-    )
     ws_ref = m.group(1) if m else str(state.root)
 
     print("")
@@ -1071,6 +1114,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
             return 1
         cfg = RunConfig(target_path=target, output_dir=target, only_phases=["map"], quiet=args.quiet, no_color=args.no_color, tools=tools, user_prefs=prefs)
         rc, state, results = PipelineEngine(build_default_registry()).execute(cfg, ["map"])
+        _register_workspace_run(state)
         if not args.quiet:
             _print_clean_summary(state, results, None, None, 0.0, args.no_color)
         return rc
@@ -1079,6 +1123,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
         if not target.is_dir() or not (target / "workspace.json").is_file():
             print(f"[ERROR] Valid DexSect workspace not found at: {target}", file=sys.stderr)
             return 1
+        _warn_unknown_locale(args.lang, args.quiet)
         state = WorkspaceState(root=target)
         state.load()
         cfg = RunConfig(target_path=target, output_dir=target, quiet=args.quiet, no_color=args.no_color, tools=tools, user_prefs=prefs)
@@ -1092,11 +1137,14 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
             ctx, formats=[args.format], out_dir=custom_out, lang=args.lang,
             include_noise=args.include_noise, full_json=args.full_json,
         )
+        _register_workspace_run(state)
         if not args.quiet:
             _print_clean_summary(state, {}, ins_res, rpt_res, rpt_res["duration_sec"], args.no_color)
         return 0
 
     if args.command == "inspect":
+        if args.report:
+            _warn_unknown_locale(args.lang, args.quiet)
         output_dir = _resolve_output_dir(target, args.output, runs_root, getattr(args, "resume", False))
         is_ws = target.is_dir() and (target / "workspace.json").is_file()
         state = WorkspaceState(root=output_dir, target_input=str(target))
@@ -1148,6 +1196,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
         finally:
             ui.stop()
 
+        _register_workspace_run(state)
         if not args.quiet:
             _print_clean_summary(state, unpack_results, ins_res, rpt_res, time.time() - t0, args.no_color)
         return 0
@@ -1225,6 +1274,8 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
     t0 = time.time()
     run_inspect = getattr(args, "inspect", False) or getattr(args, "report", False)
     run_report = getattr(args, "report", False)
+    if run_report:
+        _warn_unknown_locale(getattr(args, "lang", "en"), cfg.quiet)
     extra_stages = []
     if run_inspect:
         extra_stages.append("inspect")
@@ -1251,6 +1302,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
     finally:
         shared_ui.stop()
 
+    _register_workspace_run(state)
     if not cfg.quiet:
         _print_clean_summary(state, results, ins_res, rpt_res, time.time() - t0, cfg.no_color)
     return rc

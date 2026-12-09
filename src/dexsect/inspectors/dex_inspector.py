@@ -22,9 +22,10 @@ SMALI_SENSITIVE_RE = re.compile(
 
 class DexInspector(BaseInspector):
     name = "dex"
-    description = "Extract DEX binary header metadata and Smali structure/invocation stats"
-    domains = ["DEX & Smali"]
-    catalog_ids = ["DEX-001", "DEX-002", "DEX-003", "DEX-004"]
+    description = "Extract DEX binary header metadata, build tooling metadata, and Smali invocation stats"
+    domains = ["DEX & Smali", "Application Identity"]
+    catalog_ids = ["DEX-001", "DEX-002", "DEX-003", "DEX-004", "APP-020"]
+    owned_layers = ["apk_zip", "dex", "smali"]
 
     def run(
         self,
@@ -42,57 +43,60 @@ class DexInspector(BaseInspector):
             dec = Path(unit.decode_dir) if unit.decode_dir else None
             dex_info_list = []
 
-            if src and src.is_file() and zipfile.is_zipfile(src):
-                with zipfile.ZipFile(src, "r") as zf:
-                    for zi in sorted(zf.infolist(), key=lambda z: z.filename):
-                        if zi.filename == "META-INF/com/android/build/gradle/app-metadata.properties" or (zi.filename.startswith("META-INF/") and zi.filename.endswith(".version")) or zi.filename == "kotlin-tooling-metadata.json":
-                            raw_meta = zf.read(zi).decode("utf-8", errors="ignore").strip()
-                            if raw_meta:
+            try:
+                if src and src.is_file() and zipfile.is_zipfile(src):
+                    with zipfile.ZipFile(src, "r") as zf:
+                        for zi in sorted(zf.infolist(), key=lambda z: z.filename):
+                            if zi.filename == "META-INF/com/android/build/gradle/app-metadata.properties" or (zi.filename.startswith("META-INF/") and zi.filename.endswith(".version")) or zi.filename == "kotlin-tooling-metadata.json":
+                                raw_meta = zf.read(zi).decode("utf-8", errors="ignore").strip()
+                                if raw_meta:
+                                    findings.append(FindingItem(
+                                        catalog_id="APP-020", domain="Application Identity", subdomain="Build Tooling",
+                                        unit_id=unit.unit_id, layer="apk_zip", title=f"BuildMeta: {Path(zi.filename).name}",
+                                        value=raw_meta[:400].replace("\n", " | "), file_path=zi.filename,
+                                    ))
+                            if not zi.filename.lower().endswith(".dex") or "/" in zi.filename:
+                                continue
+                            with zf.open(zi) as f:
+                                hdr = f.read(112)
+                            ver = ""
+                            counts = {}
+                            if len(hdr) >= 104 and hdr[:4] == b"dex\n":
+                                ver = hdr[4:7].decode("ascii", errors="ignore")
+                                str_sz, typ_sz, _prt_sz, fld_sz, mth_sz, cls_sz = (
+                                    struct.unpack_from("<I", hdr, 56)[0],
+                                    struct.unpack_from("<I", hdr, 64)[0],
+                                    struct.unpack_from("<I", hdr, 72)[0],
+                                    struct.unpack_from("<I", hdr, 80)[0],
+                                    struct.unpack_from("<I", hdr, 88)[0],
+                                    struct.unpack_from("<I", hdr, 96)[0],
+                                )
+                                counts = {
+                                    "strings": str_sz,
+                                    "types": typ_sz,
+                                    "fields": fld_sz,
+                                    "methods": mth_sz,
+                                    "classes": cls_sz,
+                                }
                                 findings.append(FindingItem(
-                                    catalog_id="APP-020", domain="Application Identity", subdomain="Build Tooling",
-                                    unit_id=unit.unit_id, layer="apk_zip", title=f"BuildMeta: {Path(zi.filename).name}",
-                                    value=raw_meta[:400].replace("\n", " | "), file_path=zi.filename,
+                                    catalog_id="DEX-002", domain="DEX & Smali", subdomain="DEX Header",
+                                    unit_id=unit.unit_id, layer="dex", title=f"Header Counts ({zi.filename})",
+                                    value=f"classes={cls_sz}, methods={mth_sz}, fields={fld_sz}, strings={str_sz}",
+                                    file_path=zi.filename, extra=counts,
                                 ))
-                        if not zi.filename.lower().endswith(".dex") or "/" in zi.filename:
-                            continue
-                        with zf.open(zi) as f:
-                            hdr = f.read(112)
-                        ver = ""
-                        counts = {}
-                        if len(hdr) >= 104 and hdr[:4] == b"dex\n":
-                            ver = hdr[4:7].decode("ascii", errors="ignore")
-                            str_sz, typ_sz, _prt_sz, fld_sz, mth_sz, cls_sz = (
-                                struct.unpack_from("<I", hdr, 56)[0],
-                                struct.unpack_from("<I", hdr, 64)[0],
-                                struct.unpack_from("<I", hdr, 72)[0],
-                                struct.unpack_from("<I", hdr, 80)[0],
-                                struct.unpack_from("<I", hdr, 88)[0],
-                                struct.unpack_from("<I", hdr, 96)[0],
-                            )
-                            counts = {
-                                "strings": str_sz,
-                                "types": typ_sz,
-                                "fields": fld_sz,
-                                "methods": mth_sz,
-                                "classes": cls_sz,
-                            }
+                            dex_info_list.append({"name": zi.filename, "size": zi.file_size, "version": ver, **counts})
                             findings.append(FindingItem(
-                                catalog_id="DEX-002", domain="DEX & Smali", subdomain="DEX Header",
-                                unit_id=unit.unit_id, layer="dex", title=f"Header Counts ({zi.filename})",
-                                value=f"classes={cls_sz}, methods={mth_sz}, fields={fld_sz}, strings={str_sz}",
-                                file_path=zi.filename, extra=counts,
+                                catalog_id="DEX-001", domain="DEX & Smali", subdomain="DEX Header",
+                                unit_id=unit.unit_id, layer="dex", title=zi.filename,
+                                value=f"version={ver or 'unknown'}, size={zi.file_size}",
+                                file_path=zi.filename, extra={"size": zi.file_size, "version": ver},
                             ))
-                        dex_info_list.append({"name": zi.filename, "size": zi.file_size, "version": ver, **counts})
-                        findings.append(FindingItem(
-                            catalog_id="DEX-001", domain="DEX & Smali", subdomain="DEX Header",
-                            unit_id=unit.unit_id, layer="dex", title=zi.filename,
-                            value=f"version={ver or 'unknown'}, size={zi.file_size}",
-                            file_path=zi.filename, extra={"size": zi.file_size, "version": ver},
-                        ))
+            except (zipfile.BadZipFile, OSError):
+                pass
 
             smali_roots: List[str] = []
             smali_files = 0
-            java_missing = (unit.metrics.get('java_files', 0) == 0)
+            java_missing = (unit.metrics.get("java_files", 0) == 0)
             smali_hit_cap = 0
             if dec and dec.is_dir():
                 for d in sorted(dec.iterdir()):

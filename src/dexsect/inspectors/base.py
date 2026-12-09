@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Optional, Set
 
 from ..core.context import ArtifactUnit, PipelineContext
 from ..storage.findings_db import FindingsDB
@@ -15,24 +15,40 @@ class InspectorResult:
     summary: Dict[str, Any] = field(default_factory=dict)
 
 
+def _matches_any(filters: Set[str], tokens: Set[str]) -> bool:
+    for flt in filters:
+        if flt in tokens:
+            return True
+        if flt.endswith("*"):
+            pref = flt[:-1]
+            if any(tok.startswith(pref) for tok in tokens):
+                return True
+    for tok in tokens:
+        if tok.endswith("*"):
+            pref = tok[:-1]
+            if any(flt.startswith(pref) for flt in filters):
+                return True
+    return False
+
+
 class BaseInspector(ABC):
     name: str = "base_inspector"
     description: str = ""
     domains: List[str] = []
     catalog_ids: List[str] = []
+    owned_layers: Optional[List[str]] = None
 
     def is_selected(self, only_filters: Set[str], skip_filters: Set[str]) -> bool:
         tokens = {self.name.lower()}
         tokens.update(d.lower() for d in self.domains)
         tokens.update(cid.lower() for cid in self.catalog_ids)
-        # Prefix wildcards like ACT-*, PER-*
         prefixes = {cid.split("-")[0].lower() for cid in self.catalog_ids if "-" in cid}
         tokens.update(prefixes)
 
-        if skip_filters and (tokens & skip_filters):
+        if skip_filters and _matches_any(skip_filters, tokens):
             return False
         if only_filters:
-            return bool(tokens & only_filters)
+            return _matches_any(only_filters, tokens)
         return True
 
     @abstractmethod

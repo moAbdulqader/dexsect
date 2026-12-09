@@ -2,6 +2,33 @@
 
 All notable changes to **DexSect** are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [4.2.0] - 2026-12-07
+
+### Fixed & Hardened
+* **Core, Cross-Platform & Lifecycle:**
+  * Unified `USER_LOCALES_DIR` in `i18n.py` with `get_config_dir()` (fixing custom locales on Windows/`XDG_CONFIG_HOME`).
+  * Enabled direct workspace resume (`dexsect 01 --resume`) even when `decode` was interrupted, and fixed package slug collision matching.
+  * Preserved existing run metadata in `RunsRegistry` and registered runs even with `--quiet`.
+  * Hardened `CommandRunner` for background threads, Windows process-tree termination (`taskkill /F /T /PID`), and POSIX `SIGKILL` timeout escalation.
+  * Made `WorkspaceState.get_units()` forward/backward-compatible across schema fields, and fixed comment-aware `pure_js_beautify` + UTF-16LE 4MB chunk boundary handling.
+* **Binary Parsers (`axml`, `bundle`, `elf`):**
+  * Expanded AXML `ANDROID_ATTR_IDS` with verified AOSP attributes (`scheme`, `host`, `networkSecurityConfig`, `readPermission`, `compileSdkVersion`, `autoVerify`, etc.) and UTF-8 BOM support.
+  * Hardened Zip-Slip protection (`is_relative_to` + drive checks) and streamed large `base.apk` manifest peeks without loading whole archives into RAM.
+  * Enabled `PT_DYNAMIC` fallback for partial-stripped ELF binaries and added `_0xxxx` Unicode decoding in `demangle_jni_name()`.
+* **Phases (`decode`, `decompile`, `fingerprint`, `frameworks`, `native`):**
+  * Fixed `fingerprint` indentation bug so non-`lib/` `.so` libraries (`assets/`, `jniLibs/`) are discovered even when `lib/` is absent, and synchronized direct-ZIP framework detection.
+  * Fixed `NativePhase` and `NativeFwInspector` to respect `--all-so False` on framework-only hybrid apps.
+  * Fixed nested `03_Embedded_APKs/` double prefix, resume inventory completeness, `sources.partial_*` count pollution, Windows-safe SourceMap paths, and cross-platform `sys.executable` for `blutter`.
+* **Catalog Inspection, Rules & Storage:**
+  * Implemented missing catalog spec `PER-012`, `SEC-007` FileProvider exposure, `REC-005` receiver permissions, and `arrays.xml` in `RES-002`.
+  * Qualified relative manifest component names (`.MainActivity`) so `scope == "app"` and cross-layer tracing work accurately.
+  * Extended Smali fallback in `CodeInspector` to partially-failed JADX classes and `$` inner classes, removed the 80-line class declaration cap, and added `smali*` scanning + `CUSTOM-CRYPTO-004` to `CustomRulesInspector` / `crypto_audit.json`.
+  * Fixed `--unit` and wildcard (`--only URL-*`) partial re-inspection scoping, `APP-020` layer isolation, `FindingsDB(..., read_only=True)` mode, and content-based `analysis_hash`.
+* **Reporting, Trace, Diff & Locales:**
+  * Fixed `TracePlugin` library stem mangling (`libzlib.so`) and substring matching in `FindingsDB.query_findings()`.
+  * Prioritized high-severity items (`SEC-*`, `SIG-006`) in `sarif_report.py` before the 5,000-result cap and normalized POSIX URIs.
+  * Fixed HTML Explorer table column alignment when hiding `Item`, added `file://`-compatible clipboard fallback, used SQL `counts_by_scope()`, escaped `UNPACK_MAP.md` error cells, and completed full UI/Markdown translations across all 10 built-in locales.
+
 ## [4.1.0] - 2026-12-04
 
 ### Added

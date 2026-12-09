@@ -1,11 +1,11 @@
 import json
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
-from ..core.context import PipelineContext, WorkspaceState
-from ..storage.findings_db import FindingsDB
+from ..core.context import PipelineContext
 from ..reporting.diff_report import generate_diff_html
+from ..storage.findings_db import FindingsDB
 from .base import BaseAnalysisPlugin
 
 
@@ -16,7 +16,7 @@ DIFF_GROUPS: List[Tuple[str, str, List[str]]] = [
     ("intents", "Intents & Deep Links", ["INT-002", "INT-003", "INT-004"]),
     ("network", "Domains & URLs", ["NET-001", "NET-002", "URL-001", "URL-002", "URL-004"]),
     ("native", "Native Libs & JNI", ["NAT-001", "NAT-005"]),
-    ("security", "Security & Config Candidates", ["CFG-001", "CFG-004", "CFG-005", "SEC-002", "SEC-003", "SEC-004", "SEC-006"]),
+    ("security", "Security & Config Candidates", ["CFG-001", "CFG-004", "CFG-005", "SEC-002", "SEC-003", "SEC-004", "SEC-006", "CUSTOM-*"]),
 ]
 
 
@@ -56,8 +56,8 @@ class DiffPlugin(BaseAnalysisPlugin):
         if not db2_path.is_file():
             raise FileNotFoundError(f"findings.db missing in target workspace: {ws2_root}")
 
-        db1 = FindingsDB(db1_path)
-        db2 = FindingsDB(db2_path)
+        db1 = FindingsDB(db1_path, read_only=True)
+        db2 = FindingsDB(db2_path, read_only=True)
         try:
             sections: Dict[str, Any] = {}
             tot_added = 0
@@ -128,10 +128,10 @@ def format_diff_output(diff_data: Dict[str, Any], fmt: str = "table") -> str:
             lines.append("| Change | Catalog ID | Title | Value | Layer |")
             lines.append("| :---: | :--- | :--- | :--- | :--- |")
             for it in sec["added"][:200]:
-                val = str(it["value"]).replace("|", "\\|")[:120]
+                val = str(it["value"]).replace("|", "\\|").replace("\n", " ")[:120]
                 lines.append(f"| `+` | `{it['catalog_id']}` | {it['title']} | `{val}` | `{it['layer']}` |")
             for it in sec["removed"][:200]:
-                val = str(it["value"]).replace("|", "\\|")[:120]
+                val = str(it["value"]).replace("|", "\\|").replace("\n", " ")[:120]
                 lines.append(f"| `-` | `{it['catalog_id']}` | {it['title']} | `{val}` | `{it['layer']}` |")
             lines.append("")
         return "\n".join(lines)

@@ -1,16 +1,16 @@
 # DexSect
 
-> Cross-Platform Android Unpacking, Catalog-Driven Static Inspection & Reporting Toolkit with zero mandatory Python dependencies.
+> Cross-Platform Android Unpacking, Catalog-Driven Static Inspection & Reporting Toolkit (v4.2.0) with zero mandatory Python dependencies.
 
 DexSect (Dex + Dissect) is an open-source static reverse-engineering and binary inspection CLI tool for security researchers, malware analysts, and Android engineers. It runs natively on Linux, macOS, Windows, and Termux (Android ARM64) using only the Python 3.10+ standard library, with optional integration for external tools such as `apktool`, `jadx`, `hermes-dec`, `blutter`, `Il2CppDumper`, and `ilspycmd`.
 
 ## Key Capabilities
 
 - **Multi-Format Unpacking:** Handles `.apk`, split app bundles (`.xapk`, `.apks`, `.apkm`), nested/embedded APKs, unpacked folders, and standalone `.dex`, `.so`, `.bundle`, or binary `AndroidManifest.xml` files.
-- **Resilient Binary Parsers:** Includes a pure-Python Binary AXML decoder (with ResourceMap), v1/v2/v3 ASN.1 DER X.509 certificate parser, ELF32/64 parser with `PT_DYNAMIC` + `DT_GNU_HASH` fallback for stripped `.so` binaries, JNI `Java_*` demangler, `.js.map` SourceMap reconstructor, and automatic Smali fallback when JADX fails or hits OOM.
+- **Resilient Binary Parsers:** Includes a pure-Python Binary AXML decoder (with ResourceMap & BOM support), v1/v2/v3/v3.1 ASN.1 DER X.509 certificate parser, ELF32/64 parser with `PT_DYNAMIC` + `DT_GNU_HASH` fallback for stripped and partial-stripped `.so` binaries, JNI `Java_*` demangler (including `_0xxxx` Unicode), `.js.map` SourceMap reconstructor, and automatic Smali fallback when JADX fails or hits OOM.
 - **Cross-Platform Framework Support:** Inspects Native Java/Kotlin, Flutter (`libapp.so`), React Native (Plain JS & Hermes bytecode), Unity (`IL2CPP` & `Mono`), Cordova/Ionic/Capacitor, and Xamarin.
 - **153-Item Extraction Catalog:** Evidence-only static inspection across 18 domains indexed into an SQLite + FTS5 workspace database (`findings.db`) with full file/line provenance, scope isolation (`app`, `third_party`, `boilerplate`), confidence scoring (`high`, `medium`, `low`), and deterministic `SHA-256` reproducibility (`--deterministic`).
-- **Investigation & DevSecOps:** Cross-layer correlation (`dexsect trace`), version-to-version diffing (`dexsect diff`), bundled and custom regex rule packs (`--rules builtin`), portable workspace archiving (`dexsect pack`), interactive HTML5 dashboards in 10 languages (including RTL Arabic), and OASIS SARIF 2.1.0 export (`--format sarif`).
+- **Investigation & DevSecOps:** Cross-layer correlation (`dexsect trace`), version-to-version diffing (`dexsect diff`), bundled and custom regex rule packs (`--rules builtin`), portable workspace archiving (`dexsect pack`), interactive HTML5 dashboards & Markdown reports with full parity across 10 languages (including RTL Arabic), and OASIS SARIF 2.1.0 export (`--format sarif`).
 
 ## Installation
 
@@ -22,7 +22,7 @@ DexSect (Dex + Dissect) is an open-source static reverse-engineering and binary 
 - `dexsect app.apk --inspect --report` — Run full unpack, 153-item catalog inspection, and report generation.
 - `dexsect trace 01 MainActivity` — Correlate a class, URL, permission, or JNI symbol across Manifest, Java/Smali, and Native layers.
 - `dexsect diff 01 02 --format html` — Compare permissions, components, domains, native libraries, and security indicators between two versions.
-- `dexsect query 01 --id ACT-005 --scope app` — Query indexed findings from SQLite FTS5 and export to JSON, CSV, Markdown, or table formats.
+- `dexsect query 01 --id ACT-005 --scope app` — Query indexed findings from SQLite and export to JSON, CSV, Markdown, or table formats.
 - `dexsect search 01 "https://.*api" --regex` — Search findings or deep string tables.
 - `dexsect decode AndroidManifest.xml` — Convert binary AXML to readable UTF-8 XML using pure Python.
 - `dexsect native libnative.so` — Inspect ELF metadata, hardening flags (`NX`, `RELRO`, `PIE`, `Stripped`), and JNI exports.

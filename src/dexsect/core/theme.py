@@ -1,5 +1,4 @@
 import os
-import sys
 
 
 # Official DexSect Brand Palette (derived from project cover banner)

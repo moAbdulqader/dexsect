@@ -1,4 +1,3 @@
-import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +30,15 @@ class BasePhase(ABC):
         raise NotImplementedError
 
 
+def _looks_like_decoded_apk_root(target: Path) -> bool:
+    if any((target / m).exists() for m in ("AndroidManifest.xml", "apktool.yml", "smali", "lib", "assets")):
+        return True
+    try:
+        return any(p.is_dir() and p.name.startswith("smali") for p in target.iterdir())
+    except OSError:
+        return False
+
+
 def bootstrap_external_target(state: WorkspaceState, target: Path) -> None:
     """
     Populate WorkspaceState when the user supplies an externally unpacked directory
@@ -40,12 +48,7 @@ def bootstrap_external_target(state: WorkspaceState, target: Path) -> None:
         return
 
     if target.is_dir():
-        # Check if directory itself is an unpacked APK folder (has AndroidManifest.xml or smali or lib or assets)
-        is_apk_root = any(
-            (target / marker).exists()
-            for marker in ("AndroidManifest.xml", "apktool.yml", "smali", "lib", "assets")
-        )
-        if is_apk_root:
+        if _looks_like_decoded_apk_root(target):
             f_cnt, b_tot = count_tree(target)
             manifest_p = target / "AndroidManifest.xml"
             yml_p = target / "apktool.yml"
@@ -67,7 +70,6 @@ def bootstrap_external_target(state: WorkspaceState, target: Path) -> None:
             state.save()
             return
 
-        # Otherwise scan subdirectories for .apk / .dex / .so files
         discovered: List[Path] = []
         for entry in sorted(target.rglob("*")):
             if entry.is_file() and entry.suffix.lower() in (".apk", ".dex", ".so"):

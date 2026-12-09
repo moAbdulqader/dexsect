@@ -1,6 +1,6 @@
 import time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import List
 
 from ..core.context import ArtifactUnit, PipelineContext
 from ..storage.findings_db import FindingItem, FindingsDB
@@ -12,6 +12,7 @@ class BundleInspector(BaseInspector):
     description = "Correlate Main, Split, and Embedded APKs in the workspace (BND-001..002)"
     domains = ["Bundles & Embedded"]
     catalog_ids = ["BND-001", "BND-002"]
+    owned_layers = ["bundle"]
 
     def run(
         self,

@@ -16,7 +16,7 @@ from .base import BasePhase, PhaseResult
 
 ROOT_DEX_RE = re.compile(r"^classes(\d*)\.dex$", re.IGNORECASE)
 JADX_ERR_RE = re.compile(
-    r"^(?:ERROR|WARN)\s+-\s+(?:Method load error|Code restructure failed|failed to decompile).*?:\s*(.+)$",
+    r"\b(?:ERROR|WARN)\s+-\s+(?:Method load error|Code restructure failed|failed to decompile|Decompilation failed|jadx\.core\.utils\.exceptions)[^\n]*?:\s*(.+)$",
     re.IGNORECASE,
 )
 
@@ -62,6 +62,8 @@ def _count_source_files(java_out: Path) -> Tuple[int, int]:
                 for entry in it:
                     try:
                         if entry.is_dir(follow_symlinks=False):
+                            if entry.name.startswith("sources.partial_"):
+                                continue
                             stack.append(Path(entry.path))
                         elif entry.is_file(follow_symlinks=False) and entry.name.endswith((".java", ".kt")):
                             count += 1
@@ -81,7 +83,7 @@ def _extract_jadx_log_failures(log_files: List[Path], out_json: Path) -> List[st
             continue
         try:
             for ln in lf.read_text(encoding="utf-8", errors="ignore").splitlines():
-                m = JADX_ERR_RE.match(ln.strip())
+                m = JADX_ERR_RE.search(ln.strip())
                 if m:
                     item = m.group(1).strip()
                     if item not in seen:
@@ -187,12 +189,19 @@ class DecompilePhase(BasePhase):
                     ctx.ui.set_active(step=f"EMBED_DEX {idx}/{len(embedded_dex)}")
                     ctx.ui.render()
                     cmd = [jadx_bin, "-d", str(dest), "-j", "1", "--show-bad-code", "--no-res"]
+                    if ctx.cfg.deobf:
+                        cmd.append("--deobf")
                     if ctx.cfg.jadx_args:
                         cmd.extend(ctx.cfg.jadx_args)
                     cmd.append(str(dex_file))
-                    runner.run_streamed(
+                    rc_e = runner.run_streamed(
                         cmd, tlog, on_line=ctx.ui.push_stream, on_tick=ctx.ui.render, inject_java_xmx=True
                     )
+                    if rc_e != 0 and _count_source_files(dest)[0] == 0:
+                        ctx.state.record_error(
+                            self.name, f"{unit_name}::{dex_name}",
+                            f"Embedded DEX JADX failed (rc={rc_e})", exit_code=rc_e, log_file=str(tlog),
+                        )
 
     def run(self, ctx: PipelineContext, runner: CommandRunner, phase_idx: str) -> PhaseResult:
         t0 = time.time()
@@ -318,7 +327,17 @@ class DecompilePhase(BasePhase):
 
             j_cnt, j_bytes = _count_source_files(java_out)
 
-            if j_cnt == 0 and not is_standalone_dex and len(root_dex) > 1:
+            if j_cnt == 0 and rc != 0 and cfg.jadx_with_res and not runner.interrupted:
+                ui.push_event("WARN", f"JADX with-res failed (rc={rc}); retrying with --no-res...")
+                nores_cmd = [x for x in cmd]
+                nores_cmd.insert(3, "--no-res")
+                nores_log = state.task_log_dir / f"decompile_{unit.unit_id}_{safe_slug(unit.name)}_nores.log"
+                rc = runner.run_streamed(
+                    nores_cmd, nores_log, on_line=ui.push_stream, on_tick=ui.render, inject_java_xmx=True
+                )
+                j_cnt, j_bytes = _count_source_files(java_out)
+
+            if j_cnt == 0 and not is_standalone_dex and len(root_dex) > 1 and not runner.interrupted:
                 try:
                     log_txt = task_log.read_text(encoding="utf-8", errors="ignore")
                 except OSError:

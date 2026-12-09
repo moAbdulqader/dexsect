@@ -15,7 +15,7 @@ pip install --no-build-isolation -e ".[dev]"
 DexSect keeps **zero mandatory external Python dependencies**. All tests must pass using pure Python `unittest` (and `pytest` in dev/CI):
 
 ```bash
-python3 -m unittest discover -s tests -v
+PYTHONPATH=src:tests python3 -m unittest discover -s tests -v
 pytest --cov=dexsect -v
 ruff check src tests
 ```
@@ -23,7 +23,7 @@ ruff check src tests
 ## How to Contribute Cleanly
 
 1. **Adding a New Report Language:**
-   Copy `src/dexsect/locales/en.json` to `src/dexsect/locales/<lang>.json` and translate the UI/KPI/Section/Markdown labels. Keep technical Catalog IDs (`ACT-005`), paths, and extracted values untouched.
+   Copy `src/dexsect/locales/en.json` to `src/dexsect/locales/<lang>.json` and translate the UI/KPI/Section/Markdown labels (all 10 built-in locales keep full parity with `en.json`). Keep technical Catalog IDs (`ACT-005`), paths, and extracted values untouched.
 2. **Adding Built-in Rule Packs:**
    Add JSON packs under `src/dexsect/rules/` following the schema in `dexsect help rules`.
 3. **Adding Inspectors or Plugins:**

@@ -8,7 +8,7 @@ from ..core.context import ArtifactUnit, PipelineContext
 from ..core.utils import ASCII_STR_RE, extract_strings_chunked
 from ..storage.findings_db import FindingItem, FindingsDB
 from .base import BaseInspector, InspectorResult
-from .text_scanner import record_domain_scope, scan_text_lines
+from .text_scanner import classify_code_scope, record_domain_scope, scan_text_lines
 
 
 TEXT_EXTS = {
@@ -28,6 +28,7 @@ class ScannerInspector(BaseInspector):
         "CFG-004", "CFG-005", "NAT-006",
         "STR-001", "STR-002", "STR-003", "STR-004",
     ]
+    owned_layers = ["dex", "java", "resources", "assets", "framework", "native", "correlated"]
 
     def _scan_raw_dex_strings(
         self,
@@ -39,9 +40,9 @@ class ScannerInspector(BaseInspector):
         seen_domains: Dict[str, Dict[str, str]],
         seen_values: Set[Tuple[str, str, str, str]],
     ) -> None:
-        if not apk_path.is_file() or not zipfile.is_zipfile(apk_path):
-            return
         try:
+            if not apk_path.is_file() or not zipfile.is_zipfile(apk_path):
+                return
             with zipfile.ZipFile(apk_path, "r") as zf:
                 for zi in zf.infolist():
                     if not zi.filename.lower().endswith(".dex") or "/" in zi.filename:
@@ -52,7 +53,7 @@ class ScannerInspector(BaseInspector):
                         uid, "dex", f"{apk_path.name}!{zi.filename}", dex_strs, profile, "app",
                         findings, strings_rows, seen_domains, seen_values,
                     )
-        except Exception:
+        except (zipfile.BadZipFile, OSError, Exception):
             pass
 
     def run(
@@ -70,6 +71,9 @@ class ScannerInspector(BaseInspector):
             for d_host, d_scope in dom_map.items():
                 record_domain_scope(seen_domains, uid, d_host, d_scope)
         already_java_units: Set[str] = ctx.runtime_cache.get("java_scanned_units", set())
+        app_pkgs: Dict[str, str] = {
+            r["unit_id"]: r["value"] for r in db.query_findings(catalog_ids=["APP-001"])
+        }
 
         seen_values: Set[Tuple[str, str, str, str]] = set()
         scanned_files = 0
@@ -80,6 +84,7 @@ class ScannerInspector(BaseInspector):
             java_dir = Path(unit.java_dir) if unit.java_dir else None
             fw_dir = Path(unit.frameworks_dir) if unit.frameworks_dir else None
             nat_dir = Path(unit.native_dir) if unit.native_dir else None
+            app_pkg = app_pkgs.get(unit.unit_id, "")
 
             if unit.source_path:
                 ctx.ui.push_stream(f"Scanning raw DEX string pools: {unit.name}")
@@ -90,7 +95,6 @@ class ScannerInspector(BaseInspector):
                 )
 
             layer_roots: List[Tuple[str, Path]] = []
-            # Skip Java disk walk if CodeInspector already scanned these exact files in memory!
             if java_dir and java_dir.is_dir() and unit.unit_id not in already_java_units:
                 src_sub = java_dir / "sources"
                 layer_roots.append(("java", src_sub if src_sub.is_dir() else java_dir))
@@ -104,7 +108,9 @@ class ScannerInspector(BaseInspector):
                 layer_roots.append(("native", nat_dir))
 
             for layer, root_p in layer_roots:
-                for root, _dirs, files in os.walk(root_p):
+                for root, dirs, files in os.walk(root_p):
+                    if layer == "java":
+                        dirs[:] = [d for d in dirs if not d.startswith("sources.partial_")]
                     for fn in files:
                         fp = Path(root) / fn
                         if fp.suffix.lower() not in TEXT_EXTS:
@@ -120,12 +126,21 @@ class ScannerInspector(BaseInspector):
                             last_tick = time.time()
                             ctx.ui.push_stream(f"[{layer}] {scanned_files} files | {fn}")
                             ctx.ui.render()
+                        cls_name = ""
+                        eff_scope = "app"
+                        if layer == "java":
+                            try:
+                                cls_name = fp.relative_to(root_p).with_suffix("").as_posix().replace("/", ".")
+                                eff_scope = classify_code_scope(cls_name, app_pkg)
+                            except ValueError:
+                                pass
                         scan_text_lines(
-                            unit.unit_id, layer, str(fp), lines, profile, "app",
-                            findings, strings_rows, seen_domains, seen_values,
+                            unit.unit_id, layer, str(fp), lines, profile, eff_scope,
+                            findings, strings_rows, seen_domains, seen_values, class_name=cls_name,
                         )
 
-            if (not nat_dir or not nat_dir.is_dir()) and unit.custom_so_paths and profile != "fast":
+            has_nat_strings = bool(nat_dir and nat_dir.is_dir() and any(nat_dir.rglob("strings.txt")))
+            if not has_nat_strings and unit.custom_so_paths and profile != "fast":
                 for so_str in unit.custom_so_paths:
                     so_p = Path(so_str)
                     if so_p.is_file():

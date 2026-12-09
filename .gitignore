@@ -7,8 +7,17 @@ build/
 .eggs/
 .pytest_cache/
 .ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
 dexsect_runs/
 runs/
 *.partial_*
+*.tmp
+*.bak
+*.swp
 .DS_Store
+.vscode/
+.idea/
 AGENTS.md

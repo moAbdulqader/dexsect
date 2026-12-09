@@ -8,8 +8,7 @@
       "domain": "Custom Rules",
       "subdomain": "Cryptography",
       "layers": [
-        "java",
-        "smali"
+        "java"
       ],
       "regex": "Cipher\\.getInstance\\s*\\(\\s*\"(?:AES(?:/ECB)?|DES|DESede|RC4|ARCFOUR|Blowfish)[^\"]*\"",
       "case_insensitive": false
@@ -20,8 +19,7 @@
       "domain": "Custom Rules",
       "subdomain": "Cryptography",
       "layers": [
-        "java",
-        "smali"
+        "java"
       ],
       "regex": "MessageDigest\\.getInstance\\s*\\(\\s*\"(?:MD5|SHA-?1)\"",
       "case_insensitive": true
@@ -35,6 +33,17 @@
         "java"
       ],
       "regex": "new\\s+(?:SecretKeySpec|IvParameterSpec)\\s*\\(\\s*\"[^\"]{8,}\"\\.getBytes",
+      "case_insensitive": false
+    },
+    {
+      "id": "CUSTOM-CRYPTO-004",
+      "title": "Weak Crypto Algorithm String in Smali",
+      "domain": "Custom Rules",
+      "subdomain": "Cryptography",
+      "layers": [
+        "smali"
+      ],
+      "regex": "const-string(?:/jumbo)?\\s+[vp]\\d+,\\s*\"(?:AES/ECB[^\"]*|DES(?:ede)?(?:/[^\"]*)?|RC4|ARCFOUR|Blowfish)\"",
       "case_insensitive": false
     }
   ]

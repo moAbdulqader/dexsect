@@ -1,8 +1,6 @@
 import json
-import sqlite3
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
 
 from dexsect.core.config import RunConfig
@@ -10,7 +8,6 @@ from dexsect.core.context import ArtifactUnit, PipelineContext, WorkspaceState
 from dexsect.core.ui import TerminalDashboard
 from dexsect.core.utils import extract_strings_chunked
 from dexsect.inspectors.text_scanner import classify_code_scope
-from dexsect.parsers.axml import decode_axml_bytes
 from dexsect.phases.frameworks import _extract_sourcemaps
 from dexsect.plugins.inspect import InspectPlugin, get_registered_inspectors
 from dexsect.storage.findings_db import FindingsDB

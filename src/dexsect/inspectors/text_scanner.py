@@ -52,7 +52,16 @@ KNOWN_3P_PREFIXES = (
     "okhttp3.", "retrofit2.", "com.squareup.", "io.reactivex.", "org.apache.",
     "com.pairip.", "io.flutter.", "com.facebook.react.", "io.appmetrica.",
     "io.ktor.", "com.crashlytics.", "io.fabric.",
+    "io.sentry.", "io.branch.", "io.adjoe.", "io.invertase.", "io.coil",
+    "de.robv.android.", "de.hdodenhof.", "me.leolin.", "uk.co.",
 )
+
+KNOWN_2CHAR_TLDS = {
+    "io", "de", "me", "uk", "jp", "cn", "ru", "tv", "cc", "im",
+    "nl", "fr", "se", "pl", "be", "at", "ch", "dk", "fi", "no",
+    "it", "es", "br", "in", "kr", "tw", "sg", "id", "vn", "za",
+    "au", "ca", "nz", "co", "sg", "my",
+}
 
 BOILERPLATE_HOST_SET = {
     "schemas.android.com", "schemas.xmlsoap.org", "www.w3.org", "ns.adobe.com",
@@ -83,17 +92,29 @@ THIRD_PARTY_INFRA_DOMAINS = (
 def classify_code_scope(class_or_pkg: str, app_pkg: str) -> str:
     if not class_or_pkg:
         return "app"
-    cls = class_or_pkg.replace("/", ".").lower().lstrip(".")
+    norm_raw = class_or_pkg.replace("/", ".").strip()
+    # Relative component shorthand like .MainActivity or MainActivity is always app code
+    if norm_raw.startswith(".") or "." not in norm_raw:
+        return "app"
+    cls = norm_raw.lower()
     if app_pkg:
-        parts = [p for p in app_pkg.lower().split(".") if p]
+        pkg_low = app_pkg.lower()
+        parts = [p for p in pkg_low.split(".") if p]
         app_root = ".".join(parts[:2]) if len(parts) >= 2 else parts[0]
-        if cls.startswith(app_pkg.lower() + ".") or cls == app_pkg.lower():
+        if cls.startswith(pkg_low + ".") or cls == pkg_low:
             return "app"
         if app_root not in ("com.google", "com.android", "org.apache", "io.github") and cls.startswith(app_root + "."):
             return "app"
     if cls.startswith(KNOWN_3P_PREFIXES):
         return "third_party"
-    return "app" if not app_pkg else ("app" if len(cls.split(".")[0]) <= 2 else "third_party")
+    if not app_pkg:
+        return "app"
+    first_seg = cls.split(".")[0]
+    if len(first_seg) == 1:
+        return "app"
+    if first_seg in KNOWN_2CHAR_TLDS:
+        return "third_party"
+    return "app" if len(first_seg) <= 2 else "third_party"
 
 
 def classify_url_or_host_scope(url: str, host: str, base_scope: str) -> str:
@@ -162,7 +183,6 @@ def record_domain_scope(seen_domains: Dict[str, Dict[str, str]], uid: str, host:
     if prev is None:
         udict[host] = scope
     elif prev != scope:
-        # Prefer explicit classification: third_party/boilerplate over generic app if conflicted by SDK infra
         if scope == "boilerplate" or prev == "boilerplate":
             udict[host] = "boilerplate"
         elif scope == "third_party" and any(host == d or host.endswith("." + d) for d in THIRD_PARTY_INFRA_DOMAINS):
@@ -229,7 +249,8 @@ def scan_text_lines(
                         value=full_uri, file_path=file_path, line_no=ln_no, class_name=class_name, scope=scope,
                     ))
 
-            if "jdbc:" in line or "mongodb" in line or "postgres" in line or "mysql:" in line or "redis:" in line:
+            low_line = line.lower()
+            if "jdbc:" in low_line or "mongodb" in low_line or "postgres" in low_line or "mysql:" in low_line or "redis:" in low_line:
                 for m in DB_URI_RE.finditer(line):
                     findings.append(FindingItem(
                         catalog_id="CFG-005", domain="Configuration & IDs", subdomain="Configs",
@@ -276,7 +297,8 @@ def scan_text_lines(
                     findings.append(FindingItem(
                         catalog_id="NET-004", domain="Network & URLs", subdomain="Identifiers",
                         unit_id=uid, layer=layer, title="Email",
-                        value=em, file_path=file_path, line_no=ln_no, class_name=class_name, scope=scope,
+                        value=em, file_path=file_path, line_no=ln_no, class_name=class_name,
+                        scope=("boilerplate" if is_comment_line else scope),
                     ))
 
         if "/data/" in line or "/sdcard/" in line or "/storage/" in line or "/proc/" in line or "/system/" in line:
@@ -291,13 +313,13 @@ def scan_text_lines(
                         value=pval, file_path=file_path, line_no=ln_no, class_name=class_name, scope=scope,
                     ))
 
-        if ('"' in line or "'" in line) and len(line) <= 8192:
+        if ('"' in line or "'" in line) and len(line) <= 8192 and len(findings) < 120000:
             for bm in BASE64_QUOTED_RE.finditer(line):
                 b_raw = bm.group(1)
                 preview = decode_b64_preview(b_raw)
                 if preview:
                     key = ("STR-002", uid, layer, b_raw)
-                    if key not in seen_values and len(seen_values) < 40000:
+                    if key not in seen_values:
                         seen_values.add(key)
                         findings.append(FindingItem(
                             catalog_id="STR-002", domain="Strings & Constants", subdomain="Patterns",
@@ -320,11 +342,11 @@ def scan_text_lines(
                         ))
 
         if profile == "deep" and len(line) <= 8192:
-            if "-" in line:
+            if "-" in line and len(findings) < 120000:
                 for m in UUID_RE.finditer(line):
                     uv = m.group(1)
                     key = ("STR-003", uid, layer, uv)
-                    if key not in seen_values and len(seen_values) < 40000:
+                    if key not in seen_values:
                         seen_values.add(key)
                         findings.append(FindingItem(
                             catalog_id="STR-003", domain="Strings & Constants", subdomain="Patterns",

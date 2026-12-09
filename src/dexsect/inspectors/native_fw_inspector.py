@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Set
 
 from ..core.context import ArtifactUnit, PipelineContext
 from ..parsers.elf import ELF_MAGIC, parse_elf
+from ..phases.fingerprint import FRAMEWORK_SO_PREFIXES
 from ..storage.findings_db import FindingItem, FindingsDB
 from .base import BaseInspector, InspectorResult
 
@@ -26,6 +27,7 @@ class NativeFwInspector(BaseInspector):
         "NAT-001", "NAT-002", "NAT-003", "NAT-004", "NAT-005",
         "FLT-001", "RN-001", "UNT-001", "WEB-001", "XAM-001",
     ]
+    owned_layers = ["native", "framework"]
 
     def run(
         self,
@@ -37,6 +39,7 @@ class NativeFwInspector(BaseInspector):
         t0 = time.time()
         findings: List[FindingItem] = []
         summary: Dict[str, Any] = {}
+        include_all_so = bool(getattr(ctx.cfg, "all_so", False))
 
         java_native_methods: Dict[str, Set[str]] = {}
         for r in db.query_findings(catalog_ids=["COD-003"]):
@@ -49,9 +52,14 @@ class NativeFwInspector(BaseInspector):
             dec = Path(unit.decode_dir) if unit.decode_dir else None
             fw_dir = Path(unit.frameworks_dir) if unit.frameworks_dir else None
 
+            fp_done = (unit.phase_status.get("fingerprint") == "SUCCESS")
             so_candidates: List[Path] = []
             if unit.custom_so_paths:
                 so_candidates.extend(Path(p) for p in unit.custom_so_paths if Path(p).is_file())
+            if include_all_so and dec and (dec / "lib").is_dir():
+                for p in (dec / "lib").rglob("*.so"):
+                    if p.is_file():
+                        so_candidates.append(p)
             if dec and dec.is_dir():
                 existing_set = set(so_candidates)
                 for root, _dirs, files in os.walk(dec):
@@ -62,10 +70,20 @@ class NativeFwInspector(BaseInspector):
                         p = Path(root) / fn
                         if p in existing_set:
                             continue
-                        if fn.lower().endswith(".so") or (p.suffix == "" and p.stat().st_size >= 64 and _is_elf(p)):
-                            if not unit.custom_so_paths:
+                        try:
+                            fsz = p.stat().st_size
+                        except OSError:
+                            continue
+                        if fn.lower().endswith(".so") or (p.suffix == "" and fsz >= 64 and _is_elf(p)):
+                            if rel_root.startswith("lib"):
+                                if not include_all_so and (unit.custom_so_paths or (fp_done and unit.framework_so_paths)):
+                                    continue
+                                if not include_all_so and any(fn.lower().startswith(pref) for pref in FRAMEWORK_SO_PREFIXES):
+                                    continue
                                 so_candidates.append(p)
-                            elif not rel_root.startswith("lib"):
+                            else:
+                                if not include_all_so and any(fn.lower().startswith(pref) for pref in FRAMEWORK_SO_PREFIXES):
+                                    continue
                                 so_candidates.append(p)
 
             jni_matched = 0
