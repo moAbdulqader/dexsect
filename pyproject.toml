@@ -7,7 +7,7 @@ name = "dexsect"
 version = "4.2.0"
 description = "Cross-Platform Android APK/Bundle Unpacking, Catalog-Driven Static Inspection & Reporting Toolkit"
 readme = "README.md"
-authors = [{ name = "0xMohammad (Al-Azzi)", email = "mohammed_abdulqader@proton.me" }]
+authors = [{ name = "moAbdulqader", email = "mohammed_abdulqader@proton.me" }]
 maintainers = [{ name = "moAbdulqader", email = "mohammed_abdulqader@proton.me" }]
 requires-python = ">=3.10"
 license = "MIT"
