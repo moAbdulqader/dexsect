@@ -2,7 +2,7 @@
 
 > **Status:** Living Reference (updated at each major release)
 > **Current Release:** `v4.3.0` (Horizon 0 complete)
-> **Package Footprint:** `~191 KB` wheel (`v4.2.0` PyPI baseline) | **Mandatory Python Dependencies:** `[]` (stdlib only)
+> **Package Footprint:** `~233 KB` wheel (`v4.3.0` PyPI baseline) | **Mandatory Python Dependencies:** `[]` (stdlib only)
 
 ---
 

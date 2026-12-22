@@ -1,6 +1,6 @@
 # DexSect
 
-> Cross-Platform Android Unpacking, Catalog-Driven Static Inspection & Reporting Toolkit (v4.3.0) with zero mandatory Python dependencies (~191 KB wheel baseline).
+> Cross-Platform Android Unpacking, Catalog-Driven Static Inspection & Reporting Toolkit (v4.3.0) with zero mandatory Python dependencies (~233 KB wheel baseline).
 
 DexSect (Dex + Dissect) is an open-source, local-first static reverse-engineering CLI and pure-Python binary parser library for security researchers, malware analysts, DFIR teams, and Android engineers. It runs natively on Linux, macOS, Windows, and Termux (Android ARM64) using only the Python 3.10+ standard library, with optional integration for external tools (`apktool`, `jadx`, `hermes-dec`, `blutter`, `Il2CppDumper`, `ilspycmd`).
 

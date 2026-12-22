@@ -1,6 +1,6 @@
 # DexSect Developer, Parser & Plugin API
 
-DexSect keeps **zero mandatory Python dependencies** (`dependencies = []`, `~191 KB` wheel baseline). You can embed its pure-Python binary parsers directly in Python 3.10+ scripts (including Termux ARM64 and Python 3.14+) or extend the analysis pipeline without modifying core unpacking phases.
+DexSect keeps **zero mandatory Python dependencies** (`dependencies = []`, `~233 KB` wheel baseline). You can embed its pure-Python binary parsers directly in Python 3.10+ scripts (including Termux ARM64 and Python 3.14+) or extend the analysis pipeline without modifying core unpacking phases.
 
 ---
 

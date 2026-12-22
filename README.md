@@ -10,7 +10,7 @@
 <p align="center">
   <strong>One command turns hostile Android binaries into evidence-grade, queryable workspaces.</strong><br/>
   <strong>DexSect</strong> (<em>Dex + Dissect</em>) &mdash; Cross-Platform <strong>Android APK / XAPK / APKS / APKM Static Analysis &amp; Reverse Engineering</strong> CLI Toolkit<br/>
-  Zero mandatory Python dependencies &bull; ~191 KB wheel baseline &bull; Runs on <strong>Linux, macOS, Windows &amp; Termux (ARM64)</strong>
+  Zero mandatory Python dependencies &bull; ~233 KB wheel baseline &bull; Runs on <strong>Linux, macOS, Windows &amp; Termux (ARM64)</strong>
 </p>
 
 <p align="center">
@@ -79,7 +79,7 @@ That single command peeks the package identity, unpacks `.apk`/`.xapk`/`.apks`/`
 ## Table of Contents
 
 - [Why People Switch to DexSect](#why-people-switch-to-dexsect)
-- [Adaptive Execution: Works on Any Device](#adaptive-execution-works-on-any-device)
+- [Adaptive Execution: Desktop-First, Mobile-Capable](#adaptive-execution-desktop-first-mobile-capable)
 - [Installation](#installation)
 - [Quick Start & One-Command Customization](#quick-start--one-command-customization)
 - [Architecture](#architecture)
@@ -106,19 +106,19 @@ Most Android static tools look great on toy APKs—and break the moment you thro
 | **Split APKs & nested payloads** | JNI links break; inner `.apk`/`.dex` are ignored | Recursively unpacks embedded `.apk` payloads (SHA-256 deduplicated up to `--max-depth`), decompiles `assets/*.dex`, and matches `COD-003` Java/Kotlin `external fun` & `Outer$Inner` across `MAIN`/`SPLIT` units. |
 | **3rd-party SDK noise** | Thousands of ad/telemetry hits bury app logic | Tags every finding as `app`, `third_party`, or `boilerplate`—capping noisy SDK rules in `standard` mode while keeping **`scope == "app"` uncapped**. |
 | **Silent truncation** | Tools quietly drop rows after arbitrary limits | Logs every cap, long-line skip (`> 2048`), >25 MB asset hash skip, and `--only`/`--skip` scope filter in the SQLite **`coverage_events` Coverage Ledger**—surfaced in CLI, JSON, Markdown, and HTML. |
-| **Heavy / fragile installs** | Docker, Django, or Rust/PyO3 builds fail on Termux or Python 3.14+ | **Zero mandatory Python dependencies (`dependencies = []`)**—pure stdlib across Linux, macOS, Windows, and Termux ARM64 (`~191 KB` wheel). |
+| **Heavy / fragile installs** | Docker, Django, or Rust/PyO3 builds fail in minimal environments, Python 3.14+, or Termux | **Zero mandatory Python dependencies (`dependencies = []`)**—pure stdlib across Linux, macOS, Windows, and Termux ARM64 (`~233 KB` wheel). |
 | **Cross-platform / minified apps** | Logic hides in Hermes, Flutter, Unity, or `.min.js` | Built-in pure-Python extractors for **Flutter**, **React Native (Plain JS & Hermes)**, **Unity (IL2CPP & Mono)**, **Cordova/Ionic/Capacitor**, **Xamarin**, and **`.js.map` SourceMap** recovery—plus optional delegation to `blutter`, `hermes-dec`, `Il2CppDumper`, and `ilspycmd`. |
 
 ---
 
-## Adaptive Execution: Works on Any Device
+## Adaptive Execution: Desktop-First, Mobile-Capable
 
-DexSect keeps its core lightweight and adapts cleanly to whatever environment and tools are available—from an Android phone running **Termux** to a desktop workstation or **CI/CD runner**:
+DexSect is built to run at full strength on **Linux, macOS, Windows**, and **CI/CD** environments—and thanks to its small footprint and zero mandatory Python dependencies, it can also run on Android via **Termux** with adaptive limits (though mobile execution is not on par with a desktop workstation):
 
 * **Zero mandatory Python packages:** Install with `pip install dexsect` anywhere Python `3.10+` exists (tested across `3.10`–`3.14`).
-* **Auto-adapts to installed tools (`dexsect doctor`):** Automatically discovers and uses `apktool`, `jadx`, `keytool`, `openssl`, `js-beautify`, `hbc-decompiler`/`hbc-disassembler`, `hbctool`, `blutter`, `Il2CppDumper`, `ilspycmd`, and `readelf` when present—and degrades gracefully using pure-Python parsers (`axml`, `bundle`, `elf`, `cert`) when optional tools are absent.
+* **Auto-adapts to installed tools (`dexsect doctor`):** Automatically discovers and uses external tools (`apktool`, `jadx`, `keytool`, `openssl`, `js-beautify`, `hbc-decompiler`/`hbc-disassembler`, `hbctool`, `blutter`, `Il2CppDumper`, `ilspycmd`, and `readelf`) to deliver deeper decompilation and full analysis coverage when available. Without them, pure-Python parsers (`axml`, `bundle`, `elf`, `cert`) act as a limited fallback rather than an equivalent full pipeline.
 * **Lazy tool probing:** Commands that do not need external tools (`map`, `report`, `query`, `search`, `trace`, `diff`, `pack`, `verify-pack`, `rm`, `gc`, `inspect` on existing workspaces) never invoke `discover_tools()`.
-* **Built for constrained hardware:** `--low-mem` automatically drops to `jobs=1`, `jadx_jobs=1`, `java_xmx=1024m`, skips language splits and `.so` raw string extraction, and keeps terminal summaries sized cleanly for narrow phone screens.
+* **Configurable resource scaling:** On desktop workstations and servers, raise worker counts (`jobs`, `jadx_jobs`), JVM memory (`java_xmx`), and run `--profile deep` to take full advantage of available hardware. In constrained environments or on phones, `--low-mem` scales down automatically (`jobs=1`, `jadx_jobs=1`, `java_xmx=1024m`), skips language splits and `.so` raw string extraction, and wraps terminal summaries for narrow screens.
 * **Cross-platform reliability:** Native POSIX (`fcntl.flock`) **and** Windows (`msvcrt.locking`) registry locking, atomic temp-file writes, `taskkill /F /T /PID` process-tree cleanup on Windows, POSIX `SIGKILL` escalation, and UTF-8 / RTL / CJK width handling.
 * **Transparent honesty:** Signing output explicitly states **`verification=presence_only`** in `SIG-007`, HTML, Markdown, and SARIF (certificate extraction works offline today; full cryptographic signature digest verification and zero-Java `--engine pure` APK mode are scheduled for `v5.0.0` in [`docs/ROADMAP.md`](https://github.com/moAbdulqader/dexsect/blob/main/docs/ROADMAP.md)).
 
@@ -142,12 +142,6 @@ pip install --no-build-isolation -e ".[dev]"
 
 ### 2. System Tools (for Full APK Decoding & Decompilation)
 
-* **Termux (Android ARM64):**
-  ~~~bash
-  pkg update && pkg upgrade -y
-  pkg install python openjdk-21 apktool jadx git -y
-  termux-setup-storage
-  ~~~
 * **Linux (Debian / Ubuntu):**
   ~~~bash
   sudo apt update && sudo apt install -y python3 python3-pip openjdk-17-jre apktool jadx git
@@ -160,6 +154,12 @@ pip install --no-build-isolation -e ".[dev]"
   ~~~powershell
   winget install EclipseAdoptium.Temurin.17.JDK
   scoop install apktool jadx
+  ~~~
+* **Termux (Android ARM64):**
+  ~~~bash
+  pkg update && pkg upgrade -y
+  pkg install python openjdk-21 apktool jadx git -y
+  termux-setup-storage
   ~~~
 
 *(Optional framework unpackers: `pip install git+https://github.com/P1sec/hermes-dec.git` for Hermes bytecode, `pip install jsbeautifier` for JS formatting; `blutter`, `Il2CppDumper`, `ilspycmd`, and `readelf` are auto-detected if installed.)*
@@ -408,7 +408,7 @@ PYTHONPATH=src:tests python3 -m unittest discover -s tests -v
 ruff check src tests && pytest --cov=dexsect -v
 ~~~
 
-* **CI Matrix:** Ubuntu (`Python 3.10–3.14`), macOS (`3.10`, `3.12`), Windows (`3.10`, `3.12`), `ruff` lint, `build` + `twine check`, and an isolated `.whl` template smoke test.
+* **CI Matrix:** Ubuntu (`Python 3.10–3.14`) and Windows (`3.10`, `3.12`) on every push/PR, macOS (`3.10`, `3.12`) via manual/scheduled workflow (`ci-macos.yml`), `ruff` lint, `build` + `twine check`, and an isolated `.whl` template smoke test.
 * **Security Policy:** See [`SECURITY.md`](https://github.com/moAbdulqader/dexsect/blob/main/SECURITY.md) — DexSect enforces strict bounds for untrusted binaries and never executes APK code; always analyze hostile malware in an isolated VM/container.
 * **Roadmap:** See [`docs/ROADMAP.md`](https://github.com/moAbdulqader/dexsect/blob/main/docs/ROADMAP.md) — next up: `v4.3.1` (extended Hypothesis/Atheris parser fuzzing campaign), `v5.0.0` (`arsc.py`, structural `dex.py`, `--engine pure`, cryptographic signature digest verification, Golden-APK benchmarks), `v5.5.0` (Graph, Reachability, Semantic Diff, `MASVS v2`, `dexsect-action`), `v6.0.0` (`EXT-001..005` & CycloneDX SBOM), and `v6.5+` (zero-dependency `dexsect mcp` & SDK).
 * **Citation & Community:** [`CITATION.cff`](https://github.com/moAbdulqader/dexsect/blob/main/CITATION.cff) | [`CONTRIBUTING.md`](https://github.com/moAbdulqader/dexsect/blob/main/CONTRIBUTING.md) | [`CODE_OF_CONDUCT.md`](https://github.com/moAbdulqader/dexsect/blob/main/CODE_OF_CONDUCT.md) | [`CHANGELOG.md`](https://github.com/moAbdulqader/dexsect/blob/main/CHANGELOG.md)
