@@ -66,7 +66,21 @@
     "class_method": "Class / Method",
     "extra_meta": "Structured Metadata",
     "close_btn": "Close",
-    "quick_id_hint": "Filter by Catalog ID (click to toggle):"
+    "quick_id_hint": "Filter by Catalog ID (click to toggle):",
+    "lbl_flags": "Flags",
+    "no_cert_data": "No cert data",
+    "no_native_so": "No native .so files",
+    "none_val": "None",
+    "scope_ratio_fmt": "app {app}% / 3rd-party {tp}%",
+    "showing_group_note": "Showing 80 of {n}. Switch to Table/Cards or Export to see all.",
+    "invalid_regex": "Invalid regex pattern",
+    "lbl_unit": "Unit",
+    "lbl_scope": "Scope",
+    "lbl_confidence": "Confidence",
+    "lbl_layer": "Layer",
+    "lbl_hits": "Hits",
+    "lbl_class": "Class",
+    "lbl_method": "Method"
   },
   "kpis": {
     "total_findings": "Total Findings",
@@ -106,5 +120,38 @@
     "items_unit": "unique items",
     "no_findings": "No findings in this section.",
     "none": "None"
+  },
+  "domains": {
+    "Application Identity": "Application Identity",
+    "Assets & Files": "Assets & Files",
+    "Bundles & Embedded": "Bundles & Embedded",
+    "Code Intelligence": "Code Intelligence",
+    "Components": "Components",
+    "Configuration & IDs": "Configuration & IDs",
+    "Custom Rules": "Custom Rules",
+    "DEX & Smali": "DEX & Smali",
+    "Databases": "Databases",
+    "Frameworks": "Frameworks",
+    "Intents & Deep Links": "Intents & Deep Links",
+    "Native Libraries": "Native Libraries",
+    "Network & URLs": "Network & URLs",
+    "Permissions": "Permissions",
+    "Resources": "Resources",
+    "Security Indicators": "Security Indicators",
+    "Signing & Integrity": "Signing & Integrity",
+    "Strings & Constants": "Strings & Constants"
+  },
+  "diff": {
+    "title": "DexSect Differential Report",
+    "hdr_suffix": "Differential Report",
+    "baseline": "Baseline",
+    "target": "Target",
+    "added_items": "Added Items",
+    "removed_items": "Removed Items",
+    "scope_filter": "Scope Filter",
+    "search_ph": "Search added/removed findings...",
+    "all_changes": "All Changes (+ & -)",
+    "added_only": "Added Only (+)",
+    "removed_only": "Removed Only (-)"
   }
 }

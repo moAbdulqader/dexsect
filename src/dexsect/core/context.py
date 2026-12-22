@@ -1,4 +1,7 @@
 import json
+import os
+import tempfile
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -44,6 +47,24 @@ class ArtifactUnit:
     metrics: Dict[str, Any] = field(default_factory=dict)
 
 
+def _atomic_write_text(target: Path, content: str) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.replace(tmp_name, target)
+    except Exception:
+        try:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 class WorkspaceState:
     SCHEMA_VERSION = "3.0"
 
@@ -58,6 +79,7 @@ class WorkspaceState:
         self.session_log = self.log_dir / "session.log"
         self.error_log = self.log_dir / "errors.log"
         self.errors_json = self.log_dir / "errors.json"
+        self._lock = threading.RLock()
 
         self.data: Dict[str, Any] = {
             "schema_version": self.SCHEMA_VERSION,
@@ -71,7 +93,7 @@ class WorkspaceState:
             "units": {},          # keyed by unit_id
             "hash_index": {},     # sha256 -> unit_id
             "errors": [],
-            "extensions": {},     # Reserved namespace for future inspect/report plugins
+            "extensions": {},     # Reserved namespace for inspect/report plugins
         }
 
     def init_dirs(self) -> None:
@@ -86,82 +108,94 @@ class WorkspaceState:
         try:
             loaded = json.loads(self.state_file.read_text(encoding="utf-8", errors="replace"))
             if isinstance(loaded, dict):
-                self.data.update(loaded)
-                for dict_key in ("phases", "units", "hash_index", "extensions"):
-                    if not isinstance(self.data.get(dict_key), dict):
-                        self.data[dict_key] = {}
-                if not isinstance(self.data.get("errors"), list):
-                    self.data["errors"] = []
+                with self._lock:
+                    prev_ver = loaded.get("dexsect_version")
+                    self.data.update(loaded)
+                    if prev_ver and prev_ver != __version__:
+                        self.data["previous_dexsect_version"] = prev_ver
+                    self.data["dexsect_version"] = __version__
+                    self.data["schema_version"] = self.SCHEMA_VERSION
+                    for dict_key in ("phases", "units", "hash_index", "extensions"):
+                        if not isinstance(self.data.get(dict_key), dict):
+                            self.data[dict_key] = {}
+                    if not isinstance(self.data.get("errors"), list):
+                        self.data["errors"] = []
                 return True
         except Exception:
             return False
         return False
 
     def save(self) -> None:
-        self.log_dir.mkdir(parents=True, exist_ok=True)
-        self.data["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-        tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.state_file)
-        tmp_err = self.errors_json.with_suffix(".tmp")
-        tmp_err.write_text(
-            json.dumps(self.data.get("errors", []), indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        tmp_err.replace(self.errors_json)
+        with self._lock:
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+            self.data["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            _atomic_write_text(
+                self.state_file,
+                json.dumps(self.data, indent=2, ensure_ascii=False),
+            )
+            _atomic_write_text(
+                self.errors_json,
+                json.dumps(self.data.get("errors", []), indent=2, ensure_ascii=False),
+            )
 
     def log(self, phase: str, msg: str) -> None:
-        self.log_dir.mkdir(parents=True, exist_ok=True)
-        ts = time.strftime("%Y-%m-%d %H:%M:%S")
-        with self.session_log.open("a", encoding="utf-8") as f:
-            f.write(f"[{ts}] [{phase}] {msg}\n")
+        with self._lock:
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+            ts = time.strftime("%Y-%m-%d %H:%M:%S")
+            with self.session_log.open("a", encoding="utf-8") as f:
+                f.write(f"[{ts}] [{phase}] {msg}\n")
 
     def record_error(
         self, phase: str, target: str, message: str, exit_code: Optional[int] = None, log_file: str = ""
     ) -> None:
-        self.log_dir.mkdir(parents=True, exist_ok=True)
-        rec = ErrorRecord(
-            phase=phase,
-            target=target,
-            message=message,
-            exit_code=exit_code,
-            log_file=log_file,
-        )
-        self.data["errors"].append(asdict(rec))
-        with self.error_log.open("a", encoding="utf-8") as f:
-            f.write(f"[{rec.timestamp}] [{phase}] target={target} rc={exit_code} | {message} | log={log_file}\n")
-        self.log(phase, f"ERROR: {target} -> {message}")
+        with self._lock:
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+            rec = ErrorRecord(
+                phase=phase,
+                target=target,
+                message=message,
+                exit_code=exit_code,
+                log_file=log_file,
+            )
+            self.data["errors"].append(asdict(rec))
+            with self.error_log.open("a", encoding="utf-8") as f:
+                f.write(f"[{rec.timestamp}] [{phase}] target={target} rc={exit_code} | {message} | log={log_file}\n")
+            self.log(phase, f"ERROR: {target} -> {message}")
 
     def set_phase_summary(self, phase_name: str, summary: Dict[str, Any]) -> None:
-        self.data["phases"][phase_name] = summary
-        self.save()
+        with self._lock:
+            self.data["phases"][phase_name] = summary
+            self.save()
 
     def upsert_unit(self, unit: ArtifactUnit) -> None:
-        self.data["units"][unit.unit_id] = asdict(unit)
-        if unit.sha256:
-            self.data["hash_index"][unit.sha256] = unit.unit_id
+        with self._lock:
+            self.data["units"][unit.unit_id] = asdict(unit)
+            if unit.sha256:
+                self.data["hash_index"][unit.sha256] = unit.unit_id
 
     def get_units(self) -> List[ArtifactUnit]:
-        out: List[ArtifactUnit] = []
-        valid_fields = set(ArtifactUnit.__dataclass_fields__.keys())
-        for uid in sorted(self.data.get("units", {}).keys()):
-            raw = self.data["units"][uid]
-            if not isinstance(raw, dict):
-                continue
-            filtered = {k: v for k, v in raw.items() if k in valid_fields}
-            out.append(ArtifactUnit(**filtered))
-        return out
+        with self._lock:
+            out: List[ArtifactUnit] = []
+            valid_fields = set(ArtifactUnit.__dataclass_fields__.keys())
+            for uid in sorted(self.data.get("units", {}).keys()):
+                raw = self.data["units"][uid]
+                if not isinstance(raw, dict):
+                    continue
+                filtered = {k: v for k, v in raw.items() if k in valid_fields}
+                out.append(ArtifactUnit(**filtered))
+            return out
 
     def next_unit_id(self) -> str:
-        existing = self.data.get("units", {})
-        if not existing:
-            return "0001"
-        nums = [int(k) for k in existing.keys() if k.isdigit()]
-        return f"{(max(nums) + 1) if nums else 1:04d}"
+        with self._lock:
+            existing = self.data.get("units", {})
+            if not existing:
+                return "0001"
+            nums = [int(k) for k in existing.keys() if k.isdigit()]
+            return f"{(max(nums) + 1) if nums else 1:04d}"
 
 
 class PluginRegistry:
-    """Extensible registry for unpack phases and future inspect/report plugins."""
+    """Extensible registry for unpack phases and inspect/report/analysis plugins."""
 
     def __init__(self) -> None:
         self._unpack_phases: Dict[str, Callable[..., Any]] = {}

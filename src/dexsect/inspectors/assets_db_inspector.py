@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 import time
 from collections import Counter, defaultdict
@@ -9,6 +10,19 @@ from ..core.context import ArtifactUnit, PipelineContext
 from ..core.utils import compute_sha256
 from ..storage.findings_db import FindingItem, FindingsDB
 from .base import BaseInspector, InspectorResult
+
+
+_VIRTUAL_TABLE_RE = re.compile(r"^\s*CREATE\s+VIRTUAL\s+TABLE\b", re.IGNORECASE)
+_VIRTUAL_MODULE_RE = re.compile(r"\bUSING\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:\(|$)", re.IGNORECASE)
+_VIRTUAL_SHADOW_SUFFIXES = {
+    "fts5": ("_data", "_idx", "_content", "_docsize", "_config"),
+    "fts4": ("_content", "_segments", "_segdir", "_docsize", "_stat"),
+    "fts3": ("_content", "_segments", "_segdir", "_docsize", "_stat"),
+    "rtree": ("_rowid", "_node", "_parent"),
+    "rtree_i32": ("_rowid", "_node", "_parent"),
+    "geopoly": ("_rowid", "_node", "_parent"),
+    "spellfix1": ("_vocab",),
+}
 
 
 MAGIC_SIGS = [
@@ -27,6 +41,8 @@ MAGIC_SIGS = [
 
 def _detect_magic(path: Path) -> str:
     try:
+        if path.is_symlink():
+            return "Unreadable"
         with path.open("rb") as f:
             hdr = f.read(32)
         for sig, label in MAGIC_SIGS:
@@ -48,28 +64,69 @@ class AssetsDbInspector(BaseInspector):
         self, uid: str, db_file: Path, profile: str, findings: List[FindingItem]
     ) -> Dict[str, Any]:
         info: Dict[str, Any] = {"file": str(db_file), "tables": []}
-        try:
-            conn = sqlite3.connect(f"{db_file.resolve().as_uri()}?mode=ro", uri=True)
-            cur = conn.cursor()
-            objects = cur.execute(
-                "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
-            ).fetchall()
-        except Exception as exc:
-            return {"file": str(db_file), "error": str(exc)}
+        if db_file.is_symlink():
+            return {"file": str(db_file), "error": "symlink skipped"}
+
+        uri_base = db_file.resolve().as_uri()
+        conn = None
+        objects = []
+        deadline = time.monotonic() + 3.0
+
+        def _guard() -> int:
+            return 1 if time.monotonic() > deadline else 0
+
+        for qs in ("?mode=ro", "?mode=ro&immutable=1"):
+            try:
+                conn = sqlite3.connect(f"{uri_base}{qs}", uri=True, timeout=2.0)
+                conn.set_progress_handler(_guard, 10000)
+                cur = conn.cursor()
+                raw_objects = cur.execute(
+                    "SELECT type, name, sql FROM sqlite_master "
+                    "WHERE name NOT LIKE 'sqlite_%' "
+                    "ORDER BY type, name"
+                ).fetchall()
+                excluded_tables = set()
+                for obj_type, obj_name, obj_sql in raw_objects:
+                    if obj_type == "table" and obj_sql and _VIRTUAL_TABLE_RE.match(obj_sql):
+                        vname = obj_name.lower()
+                        excluded_tables.add(vname)
+                        mod_m = _VIRTUAL_MODULE_RE.search(obj_sql)
+                        if mod_m:
+                            for sfx in _VIRTUAL_SHADOW_SUFFIXES.get(mod_m.group(1).lower(), ()):
+                                excluded_tables.add(f"{vname}{sfx}")
+                objects = [
+                    row for row in raw_objects
+                    if not (row[0] == "table" and row[1].lower() in excluded_tables)
+                ]
+                break
+            except Exception as exc:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    conn = None
+                if qs == "?mode=ro&immutable=1":
+                    return {"file": str(db_file), "error": str(exc)}
+
+        if conn is None:
+            return {"file": str(db_file), "error": "unable to open sqlite database"}
 
         try:
+            cur = conn.cursor()
             for obj_type, obj_name, obj_sql in objects:
                 if obj_type == "table":
+                    quoted = obj_name.replace('"', '""')
                     cols = [
                         {"name": r[1], "type": r[2], "pk": bool(r[5])}
-                        for r in cur.execute(f'PRAGMA table_info("{obj_name.replace(chr(34), chr(34)*2)}")').fetchall()
+                        for r in cur.execute(f'PRAGMA table_info("{quoted}")').fetchall()
                     ]
                     fks = [
                         {"table": r[2], "from": r[3], "to": r[4]}
-                        for r in cur.execute(f'PRAGMA foreign_key_list("{obj_name.replace(chr(34), chr(34)*2)}")').fetchall()
+                        for r in cur.execute(f'PRAGMA foreign_key_list("{quoted}")').fetchall()
                     ]
                     try:
-                        row_cnt = cur.execute(f'SELECT COUNT(*) FROM "{obj_name.replace(chr(34), chr(34)*2)}"').fetchone()[0]
+                        row_cnt = cur.execute(f'SELECT COUNT(*) FROM "{quoted}"').fetchone()[0]
                     except Exception:
                         row_cnt = -1
 
@@ -85,7 +142,7 @@ class AssetsDbInspector(BaseInspector):
 
                     if profile == "deep" and row_cnt > 0:
                         try:
-                            sample = cur.execute(f'SELECT * FROM "{obj_name.replace(chr(34), chr(34)*2)}" LIMIT 10').fetchall()
+                            sample = cur.execute(f'SELECT * FROM "{quoted}" LIMIT 10').fetchall()
                             findings.append(FindingItem(
                                 catalog_id="DB-003", domain="Databases", subdomain="SQLite",
                                 unit_id=uid, layer="assets", title=f"Sample Rows: {obj_name}",
@@ -100,6 +157,8 @@ class AssetsDbInspector(BaseInspector):
                         unit_id=uid, layer="assets", title=f"{obj_type.title()}: {obj_name}",
                         value=obj_sql or obj_name, file_path=str(db_file),
                     ))
+        except Exception as exc:
+            info["error"] = str(exc)
         finally:
             conn.close()
         return info
@@ -113,10 +172,11 @@ class AssetsDbInspector(BaseInspector):
     ) -> InspectorResult:
         t0 = time.time()
         findings: List[FindingItem] = []
+        cov_events: List[Dict[str, Any]] = []
         summary: Dict[str, Any] = {}
 
         files_tsv = ctx.state.inv_dir / "files.tsv"
-        if files_tsv.is_file():
+        if not files_tsv.is_symlink() and files_tsv.is_file():
             ext_counts: Counter = Counter()
             total_files = 0
             try:
@@ -148,10 +208,10 @@ class AssetsDbInspector(BaseInspector):
 
             for sub_name in ("assets", "res/raw", "unknown"):
                 root_dir = dec / sub_name
-                if not root_dir.is_dir():
+                if root_dir.is_symlink() or not root_dir.is_dir():
                     continue
                 for fpath in sorted(root_dir.rglob("*")):
-                    if not fpath.is_file():
+                    if fpath.is_symlink() or not fpath.is_file():
                         continue
                     try:
                         sz = fpath.stat().st_size
@@ -190,7 +250,13 @@ class AssetsDbInspector(BaseInspector):
                         if magic == "SQLite 3" and profile in ("standard", "deep"):
                             sqlite_dbs.append(self._inspect_sqlite(unit.unit_id, fpath, profile, findings))
 
-                    if profile in ("standard", "deep") and sz <= 25 * 1024 * 1024:
+                    if profile in ("standard", "deep") and sz > 25 * 1024 * 1024:
+                        cov_events.append({
+                            "unit_id": unit.unit_id, "phase_or_inspector": self.name,
+                            "reason_code": "ASSET_HASH_SIZE_SKIP", "cap_limit": 25 * 1024 * 1024,
+                            "actual_count": sz, "dropped_count": 1, "mode": profile, "details": rel,
+                        })
+                    elif profile in ("standard", "deep") and sz <= 25 * 1024 * 1024:
                         fhash = cached_hash or compute_sha256(fpath)
                         hash_map[fhash].append(rel)
                         if profile == "deep" or magic != "Unknown/Data":
@@ -224,6 +290,8 @@ class AssetsDbInspector(BaseInspector):
                 "duplicate_groups": sum(1 for v in hash_map.values() if len(v) > 1),
             }
 
+        if cov_events and hasattr(db, "record_coverage_events"):
+            db.record_coverage_events(cov_events)
         inserted = db.insert_findings(findings)
         return InspectorResult(
             name=self.name,

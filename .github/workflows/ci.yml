@@ -14,10 +14,29 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install lint tools
-        run: pip install ruff
-      - name: Ruff Static Check
-        run: ruff check src tests
+      - run: pip install ruff
+      - run: ruff check src tests
+
+  build-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build & Verify Wheel/Sdist
+        run: |
+          pip install build twine
+          python -m build
+          twine check dist/*
+      - name: Smoke Test Installed Wheel
+        run: |
+          python -m venv /tmp/whl_smoke
+          /tmp/whl_smoke/bin/pip install dist/*.whl
+          /tmp/whl_smoke/bin/dexsect --version
+          /tmp/whl_smoke/bin/dexsect explain ACT-005
+          /tmp/whl_smoke/bin/dexsect catalog --id ACT --format json > /dev/null
+          /tmp/whl_smoke/bin/python -c "from importlib.resources import files; p = files('dexsect.reporting').joinpath('templates'); assert '<!DOCTYPE html>' in p.joinpath('analysis_report.html').read_text('utf-8'); assert '<!DOCTYPE html>' in p.joinpath('diff_report.html').read_text('utf-8'); print('wheel templates OK')"
 
   test:
     runs-on: ${{ matrix.os }}
@@ -33,30 +52,18 @@ jobs:
             python-version: "3.13"
           - os: ubuntu-latest
             python-version: "3.14"
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-
-      - name: Install DexSect & dev tools
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-
-      - name: Run Pytest with Coverage
-        run: pytest --cov=dexsect --cov-report=term-missing -v
-
-      - name: Run Stdlib Unittest Suite
-        run: python -m unittest discover -s tests -v
-
-      - name: Smoke Test CLI
-        run: |
+      - run: pip install --upgrade pip && pip install -e ".[dev]"
+      - run: pytest --cov=dexsect --cov-report=term-missing -v
+      - run: python -m unittest discover -s tests -v
+      - run: |
           dexsect --version
           dexsect --help
           dexsect explain ACT-005
-          dexsect doctor || true
+          dexsect catalog --id ACT --format json
+          dexsect help query
+      - run: dexsect doctor || true

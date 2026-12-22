@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from dexsect import __version__
 from dexsect.cli import _resolve_output_dir, main as cli_main
 from dexsect.core.config import RunConfig
 from dexsect.core.context import ArtifactUnit, PipelineContext, WorkspaceState
@@ -107,7 +108,7 @@ class TestBatch4CliReportingAndLocales(unittest.TestCase):
             ], rebuild_fts=True)
             db.close()
 
-            ctx = PipelineContext(RunConfig(target_path=root, output_dir=root, quiet=True), ws, TerminalDashboard("4.1.0", quiet=True))
+            ctx = PipelineContext(RunConfig(target_path=root, output_dir=root, quiet=True), ws, TerminalDashboard(__version__, quiet=True))
             rpt = ReportPlugin().execute(ctx, formats=["html"], lang="fr")
             html_txt = Path(rpt["files"]["html"]).read_text(encoding="utf-8")
             self.assertIn("fallbackCopy", html_txt)

@@ -2,7 +2,10 @@ import json
 import os
 import platform
 import re
+import sys
+import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -76,9 +79,67 @@ class RunsRegistry:
 
     def _save(self, entries: List[Dict[str, Any]]) -> None:
         self.index_file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.index_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(entries, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.index_file)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(self.index_file.parent), prefix=".runs_index.", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(json.dumps(entries, indent=2, ensure_ascii=False))
+            os.replace(tmp_name, self.index_file)
+        except Exception:
+            try:
+                if os.path.exists(tmp_name):
+                    os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+
+    @contextmanager
+    def _file_lock(self):
+        lock_path = self.index_file.with_suffix(".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fh = None
+        lock_kind = ""
+        try:
+            fh = lock_path.open("a+b")
+            try:
+                import fcntl
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                lock_kind = "fcntl"
+            except ImportError:
+                try:
+                    import msvcrt
+                    fh.seek(0, os.SEEK_END)
+                    if fh.tell() == 0:
+                        fh.write(b"0")
+                        fh.flush()
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+                    lock_kind = "msvcrt"
+                except Exception:
+                    pass
+            except Exception:
+                pass
+            yield
+        finally:
+            if fh is not None:
+                if lock_kind == "fcntl":
+                    try:
+                        import fcntl
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                    except Exception:
+                        pass
+                elif lock_kind == "msvcrt":
+                    try:
+                        import msvcrt
+                        fh.seek(0)
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                    except Exception:
+                        pass
+                try:
+                    fh.close()
+                except Exception:
+                    pass
 
     def register(
         self,
@@ -91,22 +152,48 @@ class RunsRegistry:
         resolved = str(ws_path.resolve())
         m = SEQ_DIR_RE.match(ws_path.name)
         seq = int(m.group(1)) if m else None
-        raw_entries = self._load()
-        prev = next((e for e in raw_entries if e.get("path") == resolved), {})
-        entries = [e for e in raw_entries if e.get("path") != resolved]
-        entries.append({
-            "seq": seq,
-            "name": ws_path.name,
-            "path": resolved,
-            "target": target_input or prev.get("target", ""),
-            "package": package or prev.get("package", ""),
-            "version": version or prev.get("version", ""),
-            "status": status,
-            "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "ts": time.time(),
-        })
-        # Keep most recent 200 runs
-        self._save(entries[-200:])
+        with self._file_lock():
+            raw_entries = self._load()
+            prev = next((e for e in raw_entries if e.get("path") == resolved), {})
+            entries = [e for e in raw_entries if e.get("path") != resolved]
+            entries.append({
+                "seq": seq,
+                "name": ws_path.name,
+                "path": resolved,
+                "target": target_input or prev.get("target", ""),
+                "package": package or prev.get("package", ""),
+                "version": version or prev.get("version", ""),
+                "status": status,
+                "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "ts": time.time(),
+            })
+            if len(entries) > 500:
+                evicted = len(entries) - 500
+                print(f"[INFO] RunsRegistry archived {evicted} oldest entry(s) beyond 500-run index limit.", file=sys.stderr)
+                entries = entries[-500:]
+            self._save(entries)
+
+    def remove(self, ws_path: Path) -> bool:
+        resolved = str(ws_path.resolve())
+        with self._file_lock():
+            raw = self._load()
+            kept = [e for e in raw if e.get("path") != resolved]
+            if len(kept) == len(raw):
+                return False
+            self._save(kept)
+            return True
+
+    def prune_missing(self) -> int:
+        with self._file_lock():
+            raw = self._load()
+            kept = [
+                e for e in raw
+                if Path(e.get("path", "")).is_dir() and (Path(e.get("path", "")) / "workspace.json").is_file()
+            ]
+            removed = len(raw) - len(kept)
+            if removed > 0:
+                self._save(kept)
+            return removed
 
     def list_runs(self, runs_root: Optional[Path] = None) -> List[Dict[str, Any]]:
         by_path: Dict[str, Dict[str, Any]] = {}
@@ -147,12 +234,22 @@ class RunsRegistry:
             ]
             if local_dirs:
                 if raw_target.lower() == "latest":
-                    def _ws_mtime(d: Path) -> float:
+                    idx_ts = {
+                        str(Path(e.get("path", "")).resolve()): float(e.get("ts", 0) or 0)
+                        for e in self._load()
+                        if e.get("path")
+                    }
+
+                    def _ws_rank(d: Path) -> float:
+                        rp = str(d.resolve())
+                        if rp in idx_ts and idx_ts[rp] > 0:
+                            return idx_ts[rp]
                         try:
                             return (d / "workspace.json").stat().st_mtime
                         except OSError:
                             return d.stat().st_mtime
-                    return max(local_dirs, key=_ws_mtime).resolve()
+
+                    return max(local_dirs, key=_ws_rank).resolve()
                 if raw_target.isdigit():
                     prefix = f"{int(raw_target):02d}_"
                     matches = sorted(d for d in local_dirs if d.name.startswith(prefix))

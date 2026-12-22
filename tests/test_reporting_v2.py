@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from dexsect import __version__
 from dexsect.core.config import RunConfig
 from dexsect.core.context import ArtifactUnit, PipelineContext, WorkspaceState
 from dexsect.core.ui import TerminalDashboard
@@ -29,7 +30,7 @@ class TestReportingV2(unittest.TestCase):
             ], rebuild_fts=True)
             db.close()
 
-            ctx = PipelineContext(RunConfig(target_path=root, output_dir=root, quiet=True), ws, TerminalDashboard("4.0.0", quiet=True))
+            ctx = PipelineContext(RunConfig(target_path=root, output_dir=root, quiet=True), ws, TerminalDashboard(__version__, quiet=True))
             res = ReportPlugin().execute(ctx, formats=["html", "json"], lang="en", include_noise=False)
             html_txt = Path(res["files"]["html"]).read_text(encoding="utf-8")
             self.assertIn("execView", html_txt)

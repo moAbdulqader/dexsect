@@ -66,7 +66,21 @@
     "class_method": "Classe / Méthode",
     "extra_meta": "Métadonnées Structurées",
     "close_btn": "Fermer",
-    "quick_id_hint": "Filtrer par ID Catalogue (cliquer pour basculer) :"
+    "quick_id_hint": "Filtrer par ID Catalogue (cliquer pour basculer) :",
+    "lbl_flags": "Indicateurs",
+    "no_cert_data": "Aucune donnée de certificat",
+    "no_native_so": "Aucune bibliothèque .so native",
+    "none_val": "Aucun",
+    "scope_ratio_fmt": "App {app}% / Tiers {tp}%",
+    "showing_group_note": "Affichage de 80 sur {n}. Passez en Tableau/Cartes ou exportez pour tout voir.",
+    "invalid_regex": "Expression Regex invalide",
+    "lbl_unit": "Unité",
+    "lbl_scope": "Portée",
+    "lbl_confidence": "Confiance",
+    "lbl_layer": "Couche",
+    "lbl_hits": "Occurrences",
+    "lbl_class": "Classe",
+    "lbl_method": "Méthode"
   },
   "kpis": {
     "total_findings": "Total Résultats",
@@ -106,5 +120,38 @@
     "items_unit": "éléments uniques",
     "no_findings": "Aucun résultat dans cette section.",
     "none": "Aucun"
+  },
+  "domains": {
+    "Application Identity": "Identité de l'App",
+    "Assets & Files": "Assets et Fichiers",
+    "Bundles & Embedded": "Bundles et Embarqués",
+    "Code Intelligence": "Analyse du Code",
+    "Components": "Composants",
+    "Configuration & IDs": "Configuration et IDs",
+    "Custom Rules": "Règles Personnalisées",
+    "DEX & Smali": "DEX et Smali",
+    "Databases": "Bases de Données",
+    "Frameworks": "Frameworks",
+    "Intents & Deep Links": "Intents et Deep Links",
+    "Native Libraries": "Bibliothèques Natives",
+    "Network & URLs": "Réseau et URLs",
+    "Permissions": "Permissions",
+    "Resources": "Ressources",
+    "Security Indicators": "Indicateurs de Sécurité",
+    "Signing & Integrity": "Signature et Intégrité",
+    "Strings & Constants": "Chaînes et Constantes"
+  },
+  "diff": {
+    "title": "Rapport Différentiel DexSect",
+    "hdr_suffix": "Rapport Différentiel",
+    "baseline": "Référence",
+    "target": "Cible",
+    "added_items": "Éléments Ajoutés",
+    "removed_items": "Éléments Supprimés",
+    "scope_filter": "Filtre de Portée",
+    "search_ph": "Rechercher dans les ajouts/suppressions...",
+    "all_changes": "Tous les Changements (+ & -)",
+    "added_only": "Ajouts Uniquement (+)",
+    "removed_only": "Suppressions Uniquement (-)"
   }
 }

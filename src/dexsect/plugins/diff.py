@@ -10,25 +10,30 @@ from .base import BaseAnalysisPlugin
 
 
 DIFF_GROUPS: List[Tuple[str, str, List[str]]] = [
-    ("metadata", "Identity & Signing", ["APP-001", "APP-003", "APP-004", "APP-005", "APP-006", "APP-013", "APP-014", "APP-017", "SIG-002", "SIG-004", "SIG-007"]),
-    ("permissions", "Permissions", ["PER-001", "PER-003", "PER-006"]),
-    ("components", "Components & Exposure", ["ACT-001", "ACT-004", "ACT-005", "SRV-001", "SRV-002", "REC-001", "REC-002", "PRO-001", "PRO-003"]),
+    ("metadata", "Identity & Signing", ["APP-001", "APP-003", "APP-004", "APP-005", "APP-006", "APP-013", "APP-014", "APP-017", "APP-019", "SIG-002", "SIG-004", "SIG-006", "SIG-007"]),
+    ("permissions", "Permissions", ["PER-001", "PER-003", "PER-006", "PER-010", "PER-011"]),
+    ("components", "Components & Exposure", ["ACT-001", "ACT-004", "ACT-005", "SRV-001", "SRV-002", "SRV-006", "REC-001", "REC-002", "PRO-001", "PRO-002", "PRO-003"]),
     ("intents", "Intents & Deep Links", ["INT-002", "INT-003", "INT-004"]),
-    ("network", "Domains & URLs", ["NET-001", "NET-002", "URL-001", "URL-002", "URL-004"]),
-    ("native", "Native Libs & JNI", ["NAT-001", "NAT-005"]),
-    ("security", "Security & Config Candidates", ["CFG-001", "CFG-004", "CFG-005", "SEC-002", "SEC-003", "SEC-004", "SEC-006", "CUSTOM-*"]),
+    ("network", "Domains & URLs", ["NET-001", "NET-002", "URL-001", "URL-002", "URL-003", "URL-004"]),
+    ("native", "Native Libs & JNI", ["NAT-001", "NAT-003", "NAT-005"]),
+    ("frameworks", "Frameworks & Assets", ["FLT-001", "RN-001", "UNT-001", "WEB-001", "XAM-001", "AST-005", "DB-001", "DB-002"]),
+    ("security", "Security & Config Candidates", ["CFG-001", "CFG-002", "CFG-003", "CFG-004", "CFG-005", "SEC-001", "SEC-002", "SEC-003", "SEC-004", "SEC-005", "SEC-006", "SEC-007", "SEC-008", "CUSTOM-*"]),
 ]
 
 
-def _load_group_set(db: FindingsDB, catalog_ids: List[str], scope_filter: Optional[List[str]] = None) -> Dict[Tuple[str, str], Dict[str, Any]]:
+def _load_group_set(
+    db: FindingsDB, catalog_ids: List[str], scope_filter: Optional[List[str]] = None
+) -> Dict[Tuple[str, str, str], Dict[str, Any]]:
     rows = db.query_findings(catalog_ids=catalog_ids, scopes=scope_filter)
-    out: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    out: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
     for r in rows:
-        key = (r["catalog_id"], r["value"])
+        title = r.get("title") or ""
+        key = (r["catalog_id"], title, r["value"])
         if key not in out:
             out[key] = {
                 "catalog_id": r["catalog_id"],
-                "title": r.get("title") or "",
+                "unit_id": r.get("unit_id") or "",
+                "title": title,
                 "value": r["value"],
                 "layer": r.get("layer") or "",
                 "scope": r.get("scope") or "app",
@@ -40,7 +45,7 @@ def _load_group_set(db: FindingsDB, catalog_ids: List[str], scope_filter: Option
 
 class DiffPlugin(BaseAnalysisPlugin):
     name = "diff"
-    description = "Compare two DexSect workspaces across metadata, permissions, components, URLs, native & security"
+    description = "Compare two DexSect workspaces across metadata, permissions, components, URLs, native, frameworks & security"
 
     def compare(
         self,
@@ -103,10 +108,10 @@ class DiffPlugin(BaseAnalysisPlugin):
         return self.compare(ctx.state.root, other_ws, scope_filter=kwargs.get("scope_filter"))
 
 
-def format_diff_output(diff_data: Dict[str, Any], fmt: str = "table") -> str:
+def format_diff_output(diff_data: Dict[str, Any], fmt: str = "table", lang: str = "en") -> str:
     fmt = fmt.lower()
     if fmt == "html":
-        return generate_diff_html(diff_data)
+        return generate_diff_html(diff_data, lang=lang)
     if fmt == "json":
         return json.dumps(diff_data, indent=2, ensure_ascii=False)
 

@@ -3,7 +3,7 @@ import re
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from ..core.context import ArtifactUnit, PipelineContext
 from ..storage.findings_db import FindingItem, FindingsDB
@@ -17,6 +17,68 @@ CLOUD_STRING_KEYS = {
     "com.crashlytics.ApiKey", "io.fabric.ApiKey", "sentry_dsn", "appsflyer_dev_key",
 }
 PERM_RES_RE = re.compile(r"\b((?:android\.permission|[a-z][a-z0-9_.]*\.permission)\.[A-Z0-9_]+)\b")
+
+NON_LOCALE_QUALIFIERS = {
+    "car", "desk", "watch", "television", "appliance", "vrheadset",
+    "port", "land", "night", "notnight", "small", "normal", "large", "xlarge",
+    "long", "notlong", "round", "notround", "ldltr", "ldrtl", "ldr", "highdr",
+    "anydpi", "nodpi", "tvdpi", "hdpi", "mdpi", "ldpi", "xhdpi", "xxhdpi", "xxxhdpi",
+    "finger", "stylus", "notouch", "nokeys", "qwerty", "12key",
+    "keysexposed", "keyshidden", "keyssoft", "navexposed", "navhidden",
+}
+DIM_OR_VER_QUAL_RE = re.compile(r"^(?:v\d+|sw\d+dp|w\d+dp|h\d+dp|mcc\d+|mnc\d+)$", re.IGNORECASE)
+BCP47_QUAL_RE = re.compile(r"^(b\+[a-z]{2,3}(?:\+[a-zA-Z0-9]{2,4})*)(?:-|$)")
+
+
+def _extract_locale_qualifier(dname: str) -> Optional[str]:
+    if not dname.startswith("values-"):
+        return None
+    raw_q = dname[7:]
+    if not raw_q:
+        return None
+    m_bcp = BCP47_QUAL_RE.match(raw_q)
+    if m_bcp:
+        return m_bcp.group(1)
+    parts = raw_q.split("-")
+    while parts and re.match(r"^(?:mcc\d+|mnc\d+)$", parts[0], re.IGNORECASE):
+        parts.pop(0)
+    if not parts:
+        return None
+    lang = parts[0]
+    if lang.lower() in NON_LOCALE_QUALIFIERS or DIM_OR_VER_QUAL_RE.match(lang):
+        return None
+    if re.match(r"^(?:[a-z]{2}|fil|yue|nan)$", lang):
+        if len(parts) >= 2 and re.match(r"^r[A-Za-z0-9]{2,3}$", parts[1]):
+            return f"{lang}-{parts[1]}"
+        return lang
+    return None
+
+
+def _read_safe_utf8_prefix(path: Path, max_bytes: int = 65536) -> Optional[str]:
+    try:
+        with path.open("rb") as f:
+            raw_bytes = f.read(max_bytes)
+        if b"\x00" in raw_bytes:
+            return None
+        if len(raw_bytes) == max_bytes:
+            # Trim incomplete trailing UTF-8 sequence if cut mid-character
+            trim_start = len(raw_bytes)
+            for back in range(1, min(4, len(raw_bytes)) + 1):
+                b = raw_bytes[-back]
+                if b < 0x80:
+                    break
+                if 0xC2 <= b <= 0xF4:
+                    exp = 2 if b < 0xE0 else (3 if b < 0xF0 else 4)
+                    if back < exp:
+                        trim_start = len(raw_bytes) - back
+                    break
+            raw_bytes = raw_bytes[:trim_start]
+        txt = raw_bytes.decode("utf-8", errors="replace")
+        if "\ufffd" in txt or len(txt.strip()) == 0:
+            return None
+        return txt
+    except OSError:
+        return None
 
 
 class ResourcesInspector(BaseInspector):
@@ -47,22 +109,27 @@ class ResourcesInspector(BaseInspector):
             ui_counts = {"layout": 0, "menu": 0, "navigation": 0, "drawable": 0, "font": 0}
             xml_raw_files: List[str] = []
             strings_count = 0
+            strings_cap = 5000 if profile == "standard" else (50000 if profile == "deep" else 0)
             public_count = 0
             seen_res_perms: Set[Tuple[str, str]] = set()
 
-            if res_dir.is_dir():
+            if not res_dir.is_symlink() and res_dir.is_dir():
                 for entry in sorted(res_dir.iterdir()):
-                    if not entry.is_dir():
+                    if entry.is_symlink() or not entry.is_dir():
                         continue
                     dname = entry.name
-                    if dname.startswith("values-"):
-                        locales.append(dname[7:])
+                    loc_q = _extract_locale_qualifier(dname)
+                    if loc_q:
+                        locales.append(loc_q)
                     for cat in ui_counts:
                         if dname == cat or dname.startswith(cat + "-"):
-                            ui_counts[cat] += sum(1 for f in entry.iterdir() if f.is_file())
+                            ui_counts[cat] += sum(
+                                1 for f in entry.iterdir()
+                                if not f.is_symlink() and f.is_file()
+                            )
                     if dname in ("xml", "raw") or dname.startswith(("xml-", "raw-")):
                         for f in sorted(entry.iterdir()):
-                            if f.is_file():
+                            if not f.is_symlink() and f.is_file():
                                 rel = f.relative_to(dec).as_posix()
                                 xml_raw_files.append(rel)
                                 findings.append(FindingItem(
@@ -84,31 +151,31 @@ class ResourcesInspector(BaseInspector):
                     value=json.dumps(ui_counts), extra=ui_counts,
                 ))
 
-                # Parse strings.xml & arrays.xml (and values-*/ in deep mode)
                 if profile == "deep":
                     sxml_list = sorted(res_dir.glob("values*/strings.xml")) + sorted(res_dir.glob("values*/arrays.xml"))
                 else:
                     sxml_list = [res_dir / "values" / "strings.xml", res_dir / "values" / "arrays.xml"]
 
                 for sxml in sxml_list:
-                    if not sxml.is_file():
+                    if sxml.is_symlink() or not sxml.is_file():
                         continue
                     try:
                         root = ET.parse(sxml).getroot()
                         for el in root.findall("string"):
                             k = el.attrib.get("name", "")
-                            v = (el.text or "").strip()
+                            v = "".join(el.itertext()).strip()
                             if not k:
                                 continue
                             strings_count += 1
-                            if k in CLOUD_STRING_KEYS or any(tok in k.lower() for tok in ("firebase", "api_key", "client_id", "sentry", "dsn")):
-                                cid = "CFG-001" if ("firebase" in k.lower() or "google" in k.lower() or "gcm" in k.lower()) else "CFG-002"
+                            k_low = k.lower()
+                            if k in CLOUD_STRING_KEYS or any(tok in k_low for tok in ("firebase", "api_key", "client_id", "sentry", "dsn")):
+                                cid = "CFG-001" if any(t in k_low for t in ("firebase", "google", "gcm", "project_id")) else "CFG-002"
                                 findings.append(FindingItem(
                                     catalog_id=cid, domain="Configuration & IDs", subdomain="Cloud/Auth",
                                     unit_id=unit.unit_id, layer="resources", title=k,
                                     value=v, file_path=str(sxml),
                                 ))
-                            if profile in ("standard", "deep") and strings_count <= (5000 if profile == "standard" else 50000):
+                            if profile in ("standard", "deep") and strings_count <= strings_cap:
                                 findings.append(FindingItem(
                                     catalog_id="RES-002", domain="Resources", subdomain="Values",
                                     unit_id=unit.unit_id, layer="resources", title=k,
@@ -117,10 +184,14 @@ class ResourcesInspector(BaseInspector):
                         for arr_tag in ("string-array", "array"):
                             for ael in root.findall(arr_tag):
                                 ak = ael.attrib.get("name", "")
-                                items_txt = [(it.text or "").strip() for it in ael.findall("item") if (it.text or "").strip()]
+                                items_txt = [
+                                    "".join(it.itertext()).strip()
+                                    for it in ael.findall("item")
+                                    if "".join(it.itertext()).strip()
+                                ]
                                 if ak and items_txt:
                                     strings_count += 1
-                                    if profile in ("standard", "deep") and strings_count <= (5000 if profile == "standard" else 50000):
+                                    if profile in ("standard", "deep") and strings_count <= strings_cap:
                                         findings.append(FindingItem(
                                             catalog_id="RES-002", domain="Resources", subdomain="Values",
                                             unit_id=unit.unit_id, layer="resources", title=f"{arr_tag}:{ak}",
@@ -129,10 +200,9 @@ class ResourcesInspector(BaseInspector):
                     except Exception:
                         continue
 
-                # PER-012: Permission references inside res/ XML files (standard/deep)
                 if profile in ("standard", "deep"):
                     for xml_f in sorted(res_dir.rglob("*.xml")):
-                        if xml_f.name == "public.xml" or not xml_f.is_file():
+                        if xml_f.name == "public.xml" or xml_f.is_symlink() or not xml_f.is_file():
                             continue
                         try:
                             if xml_f.stat().st_size > 4 * 1024 * 1024:
@@ -156,9 +226,8 @@ class ResourcesInspector(BaseInspector):
                                         value=p_val, file_path=str(xml_f), line_no=ln_no,
                                     ))
 
-                # public.xml (standard/deep)
                 pub_xml = res_dir / "values" / "public.xml"
-                if profile in ("standard", "deep") and pub_xml.is_file():
+                if profile in ("standard", "deep") and not pub_xml.is_symlink() and pub_xml.is_file():
                     try:
                         proot = ET.parse(pub_xml).getroot()
                         pub_items = []
@@ -176,10 +245,10 @@ class ResourcesInspector(BaseInspector):
                         pass
 
             for scan_dir in (dec / "assets", dec / "unknown", res_dir / "raw"):
-                if not scan_dir.is_dir():
+                if scan_dir.is_symlink() or not scan_dir.is_dir():
                     continue
-                for f in scan_dir.rglob("*"):
-                    if not f.is_file():
+                for f in sorted(scan_dir.rglob("*")):
+                    if f.is_symlink() or not f.is_file():
                         continue
                     low = f.name.lower()
                     if low == "google-services.json":
@@ -193,40 +262,47 @@ class ResourcesInspector(BaseInspector):
                         except Exception:
                             pass
                     elif low in (".env", "awsconfiguration.json", "amplifyconfiguration.json") or low.endswith(".properties"):
-                        try:
-                            raw_bytes = f.read_bytes()[:32768]
-                            if b"\x00" in raw_bytes:
+                        txt = _read_safe_utf8_prefix(f, max_bytes=65536)
+                        if not txt:
+                            continue
+                        cfg_kw = ("version=", "client=", "endpoint", "host=", "url=", "api_key", "apikey", "firebase", "aws", "project", "app_id", "secret", "token", "port=", "env=", "debug=")
+                        if low.endswith(".properties"):
+                            matched_lines = [
+                                ln.strip() for ln in txt.splitlines()
+                                if ln.strip() and not ln.strip().startswith("#") and "=" in ln and any(kw in ln.lower() for kw in cfg_kw)
+                            ]
+                            if not matched_lines:
                                 continue
-                            txt = raw_bytes.decode("utf-8", errors="replace")
-                            if "\ufffd" in txt or len(txt.strip()) == 0:
-                                continue
-                            cfg_kw = ("version=", "client=", "endpoint", "host=", "url=", "api_key", "apikey", "firebase", "aws", "project", "app_id", "secret", "token", "port=", "env=", "debug=")
-                            if low.endswith(".properties"):
-                                matched_lines = [
-                                    ln.strip() for ln in txt.splitlines()
-                                    if ln.strip() and not ln.strip().startswith("#") and "=" in ln and any(kw in ln.lower() for kw in cfg_kw)
-                                ]
-                                if not matched_lines:
-                                    continue
-                                txt_out = "\n".join(matched_lines)[:3000]
-                            else:
-                                txt_out = txt[:3000]
-                            findings.append(FindingItem(
-                                catalog_id="CFG-003", domain="Configuration & IDs", subdomain="Configs",
-                                unit_id=unit.unit_id, layer="assets", title=f.name,
-                                value=txt_out, file_path=str(f),
-                            ))
-                        except Exception:
-                            pass
+                            txt_out = "\n".join(matched_lines)[:3000]
+                        else:
+                            txt_out = txt[:3000]
+                        findings.append(FindingItem(
+                            catalog_id="CFG-003", domain="Configuration & IDs", subdomain="Configs",
+                            unit_id=unit.unit_id, layer="assets", title=f.name,
+                            value=txt_out, file_path=str(f),
+                        ))
 
             summary[unit.unit_id] = {
                 "locales_count": len(set(locales)),
                 "strings_parsed": strings_count,
+                "strings_truncated": bool(strings_cap and strings_count > strings_cap),
                 "public_ids": public_count,
+                "public_truncated": bool(profile != "deep" and public_count > 2000),
                 "xml_raw_count": len(xml_raw_files),
                 "ui_counts": ui_counts,
             }
 
+        cov_ev = []
+        s_cap = 5000 if profile == "standard" else (50000 if profile == "deep" else 0)
+        for uid_k, meta_k in summary.items():
+            if meta_k.get("strings_truncated"):
+                sc = meta_k["strings_parsed"]
+                cov_ev.append({"unit_id": uid_k, "phase_or_inspector": self.name, "reason_code": "RESOURCES_STRINGS_CAP", "cap_limit": s_cap, "actual_count": sc, "dropped_count": max(0, sc - s_cap), "mode": profile})
+            if meta_k.get("public_truncated"):
+                pc = meta_k["public_ids"]
+                cov_ev.append({"unit_id": uid_k, "phase_or_inspector": self.name, "reason_code": "RESOURCES_PUBLIC_XML_CAP", "cap_limit": 2000, "actual_count": pc, "dropped_count": max(0, pc - 2000), "mode": profile})
+        if cov_ev and hasattr(db, "record_coverage_events"):
+            db.record_coverage_events(cov_ev)
         inserted = db.insert_findings(findings)
         return InspectorResult(
             name=self.name,

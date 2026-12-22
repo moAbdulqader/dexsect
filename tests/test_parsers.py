@@ -39,8 +39,6 @@ def _build_synthetic_axml() -> bytes:
         len(strings), 0, 1 << 8, strings_start, 0,
     ) + b"".join(struct.pack("<I", o) for o in offsets) + bytes(pool_data)
 
-    ns_start = struct.pack("<HHIIiiII", 0x0100, 16, 24, 1, -1, 0, 0, 0)
-    # Fix exact namespace payload: header(8) + line(4) + comment(4) + prefix(4) + uri(4)
     ns_start = struct.pack("<HHIIiii", 0x0100, 16, 24, 1, -1, 1, 0)
 
     attr_bytes = struct.pack("<iiiHBBI", -1, 3, 4, 8, 0, 0x03, 4)

@@ -6,15 +6,16 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from ..core.context import PipelineContext
 from ..core.runner import CommandRunner
-from ..core.utils import safe_slug
+from ..core.utils import collect_java_roots, safe_copy_zip_member, safe_slug
 from .base import BasePhase, PhaseResult
 
 
 ROOT_DEX_RE = re.compile(r"^classes(\d*)\.dex$", re.IGNORECASE)
+MAX_DEX_ENTRY_BYTES = 256 * 1024 * 1024  # 256 MB
 JADX_ERR_RE = re.compile(
     r"\b(?:ERROR|WARN)\s+-\s+(?:Method load error|Code restructure failed|failed to decompile|Decompilation failed|jadx\.core\.utils\.exceptions)[^\n]*?:\s*(.+)$",
     re.IGNORECASE,
@@ -48,13 +49,33 @@ def _list_dex_in_zip(apk_path: Path) -> Tuple[List[str], List[str]]:
     return root_dex, embedded_dex
 
 
+def _build_jadx_cmd(
+    jadx_bin: str,
+    src_path: Path,
+    java_out: Path,
+    jobs: int,
+    no_res: bool = False,
+    deobf: bool = False,
+    extra_args: Optional[List[str]] = None,
+) -> List[str]:
+    cmd = [jadx_bin, "-d", str(java_out), "-j", str(jobs), "--show-bad-code"]
+    if no_res:
+        cmd.append("--no-res")
+    if deobf:
+        cmd.append("--deobf")
+    if extra_args:
+        cmd.extend(extra_args)
+    cmd.append(str(src_path))
+    return cmd
+
+
 def _count_source_files(java_out: Path) -> Tuple[int, int]:
-    root = (java_out / "sources") if (java_out / "sources").is_dir() else java_out
-    if not root.is_dir():
+    roots = collect_java_roots(java_out)
+    if not roots:
         return 0, 0
     count = 0
     total_bytes = 0
-    stack = [root]
+    stack = list(roots)
     while stack:
         cur = stack.pop()
         try:
@@ -62,7 +83,7 @@ def _count_source_files(java_out: Path) -> Tuple[int, int]:
                 for entry in it:
                     try:
                         if entry.is_dir(follow_symlinks=False):
-                            if entry.name.startswith("sources.partial_"):
+                            if entry.name.startswith("sources.partial_") or entry.name == "embedded_dex":
                                 continue
                             stack.append(Path(entry.path))
                         elif entry.is_file(follow_symlinks=False) and entry.name.endswith((".java", ".kt")):
@@ -93,6 +114,11 @@ def _extract_jadx_log_failures(log_files: List[Path], out_json: Path) -> List[st
             continue
     if failures:
         out_json.write_text(json.dumps(failures[:2000], indent=2), encoding="utf-8")
+    elif out_json.is_file() and not out_json.is_symlink():
+        try:
+            out_json.unlink()
+        except OSError:
+            pass
     return failures
 
 
@@ -126,8 +152,12 @@ class DecompilePhase(BasePhase):
                     before_cnt = _count_source_files(java_out)[0]
                     dex_slug = safe_slug(Path(dex_name).stem, max_len=24)
                     dex_file = tmp_dir / f"{idx:02d}_{Path(dex_name).name}"
-                    with zf.open(dex_name) as src_f, dex_file.open("wb") as dst_f:
-                        shutil.copyfileobj(src_f, dst_f)
+                    try:
+                        safe_copy_zip_member(zf, dex_name, dex_file, max_bytes=MAX_DEX_ENTRY_BYTES)
+                    except ValueError as exc:
+                        failed_dex.append(dex_name)
+                        ctx.state.record_error(self.name, f"{unit_name}::{dex_name}", str(exc))
+                        continue
 
                     cmd = [jadx_bin, "-d", str(java_out), "-j", "1", "--show-bad-code", "--no-res"]
                     if ctx.cfg.deobf:
@@ -181,8 +211,11 @@ class DecompilePhase(BasePhase):
                         break
                     slug = safe_slug(dex_name.replace("/", "_"), max_len=40)
                     dex_file = tmp_dir / f"emb_{idx}_{Path(dex_name).name}"
-                    with zf.open(dex_name) as src_f, dex_file.open("wb") as dst_f:
-                        shutil.copyfileobj(src_f, dst_f)
+                    try:
+                        safe_copy_zip_member(zf, dex_name, dex_file, max_bytes=MAX_DEX_ENTRY_BYTES)
+                    except ValueError as exc:
+                        ctx.state.record_error(self.name, f"{unit_name}::{dex_name}", str(exc))
+                        continue
                     dest = emb_root / slug
                     dest.mkdir(parents=True, exist_ok=True)
                     tlog = ctx.state.task_log_dir / f"decompile_{unit_id}_embdex_{idx:02d}_{slug}.log"
@@ -240,7 +273,7 @@ class DecompilePhase(BasePhase):
             )
             ui.render()
 
-            if not src.is_file():
+            if not src.is_file() or src.is_symlink():
                 skipped += 1
                 processed += 1
                 ui.inc_stat("skipped")
@@ -300,19 +333,10 @@ class DecompilePhase(BasePhase):
                 shutil.move(str(sources_sub), str(java_out / f"sources.partial_{ts_tag}"))
 
             java_out.mkdir(parents=True, exist_ok=True)
-            cmd = [
-                jadx.path,
-                "-d", str(java_out),
-                "-j", str(cfg.jadx_jobs),
-                "--show-bad-code",
-            ]
-            if not cfg.jadx_with_res:
-                cmd.append("--no-res")
-            if cfg.deobf:
-                cmd.append("--deobf")
-            if cfg.jadx_args:
-                cmd.extend(cfg.jadx_args)
-            cmd.append(str(src))
+            cmd = _build_jadx_cmd(
+                jadx.path, src, java_out, cfg.jadx_jobs,
+                no_res=(not cfg.jadx_with_res), deobf=cfg.deobf, extra_args=cfg.jadx_args,
+            )
 
             task_log = state.task_log_dir / f"decompile_{unit.unit_id}_{safe_slug(unit.name)}.log"
             ui.set_active(step=f"JADX ({len(root_dex)} DEX)")
@@ -329,8 +353,10 @@ class DecompilePhase(BasePhase):
 
             if j_cnt == 0 and rc != 0 and cfg.jadx_with_res and not runner.interrupted:
                 ui.push_event("WARN", f"JADX with-res failed (rc={rc}); retrying with --no-res...")
-                nores_cmd = [x for x in cmd]
-                nores_cmd.insert(3, "--no-res")
+                nores_cmd = _build_jadx_cmd(
+                    jadx.path, src, java_out, cfg.jadx_jobs,
+                    no_res=True, deobf=cfg.deobf, extra_args=cfg.jadx_args,
+                )
                 nores_log = state.task_log_dir / f"decompile_{unit.unit_id}_{safe_slug(unit.name)}_nores.log"
                 rc = runner.run_streamed(
                     nores_cmd, nores_log, on_line=ui.push_stream, on_tick=ui.render, inject_java_xmx=True

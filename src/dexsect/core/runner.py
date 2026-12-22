@@ -1,20 +1,26 @@
 import os
+import re
 import signal
 import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from .platform_utils import is_windows
+from .utils import normalize_java_xmx
+
+
+XMX_TOKEN_RE = re.compile(r"(?:^|\s)-Xmx\S+")
 
 
 class CommandRunner:
     def __init__(self, java_xmx: Optional[str] = None, timeout_sec: int = 1800) -> None:
-        self.java_xmx = java_xmx
-        self.timeout_sec = max(30, int(timeout_sec)) if timeout_sec else 0
+        self.java_xmx = normalize_java_xmx(java_xmx)
+        self.timeout_sec = max(1, int(timeout_sec)) if timeout_sec else 0
         self._proc_lock = threading.Lock()
         self._active_proc: Optional[subprocess.Popen] = None
+        self._prev_handlers: Dict[int, Any] = {}
         self.interrupted = False
         self.timed_out = False
 
@@ -28,9 +34,23 @@ class CommandRunner:
                 on_interrupt(signum)
             self.terminate_active()
 
+        if signal.SIGINT not in self._prev_handlers:
+            self._prev_handlers[signal.SIGINT] = signal.getsignal(signal.SIGINT)
         signal.signal(signal.SIGINT, handler)
         if hasattr(signal, "SIGTERM"):
+            if signal.SIGTERM not in self._prev_handlers:
+                self._prev_handlers[signal.SIGTERM] = signal.getsignal(signal.SIGTERM)
             signal.signal(signal.SIGTERM, handler)
+
+    def restore_signal_handlers(self) -> None:
+        if threading.current_thread() is not threading.main_thread():
+            return
+        for sig, prev in list(self._prev_handlers.items()):
+            try:
+                signal.signal(sig, prev)
+            except Exception:
+                pass
+        self._prev_handlers.clear()
 
     def terminate_active(self, force: bool = False) -> None:
         with self._proc_lock:
@@ -68,14 +88,17 @@ class CommandRunner:
         cwd: Optional[Path] = None,
         inject_java_xmx: bool = False,
     ) -> int:
+        if self.interrupted:
+            return -1
+
         env = os.environ.copy()
         if inject_java_xmx and self.java_xmx:
-            existing = env.get("JAVA_OPTS", "")
-            if "-Xmx" not in existing:
-                env["JAVA_OPTS"] = f"{existing} -Xmx{self.java_xmx}".strip()
-            j_existing = env.get("JADX_OPTS", "")
-            if "-Xmx" not in j_existing:
-                env["JADX_OPTS"] = f"{j_existing} -Xmx{self.java_xmx}".strip()
+            xmx_clean = normalize_java_xmx(self.java_xmx)
+            if xmx_clean:
+                existing = XMX_TOKEN_RE.sub("", env.get("JAVA_OPTS", "")).strip()
+                env["JAVA_OPTS"] = f"{existing} -Xmx{xmx_clean}".strip()
+                j_existing = XMX_TOKEN_RE.sub("", env.get("JADX_OPTS", "")).strip()
+                env["JADX_OPTS"] = f"{j_existing} -Xmx{xmx_clean}".strip()
 
         self.timed_out = False
         popen_kwargs: dict = {
@@ -93,35 +116,69 @@ class CommandRunner:
             popen_kwargs["start_new_session"] = True
 
         log_file.parent.mkdir(parents=True, exist_ok=True)
-        with log_file.open("w", encoding="utf-8", errors="replace") as lf:
-            lf.write(f"COMMAND: {' '.join(cmd)}\n")
+        lf = log_file.open("w", encoding="utf-8", errors="replace")
+        log_lock = threading.Lock()
+        log_closed = False
+
+        def _write_log(txt: str, force_flush: bool = False) -> None:
+            with log_lock:
+                if log_closed:
+                    return
+                lf.write(txt)
+                if force_flush:
+                    lf.flush()
+
+        proc = None
+        t = None
+        try:
+            _write_log(f"COMMAND: {' '.join(cmd)}\n")
             if inject_java_xmx and self.java_xmx:
-                lf.write(f"JAVA_OPTS: {env.get('JAVA_OPTS', '')}\n")
-            lf.write("-" * 60 + "\n")
-            lf.flush()
+                _write_log(f"JAVA_OPTS: {env.get('JAVA_OPTS', '')}\n")
+            _write_log("-" * 60 + "\n", force_flush=True)
 
             proc = subprocess.Popen(cmd, **popen_kwargs)
+            interrupted_early = False
             with self._proc_lock:
                 self._active_proc = proc
+                if self.interrupted:
+                    interrupted_early = True
+            if interrupted_early:
+                self.terminate_active(force=True)
 
             def reader():
-                assert proc.stdout is not None
+                assert proc is not None and proc.stdout is not None
+                lines_since_flush = 0
+                last_flush = time.monotonic()
                 for raw in proc.stdout:
                     line = raw.rstrip("\r\n")
-                    lf.write(line + "\n")
-                    lf.flush()
+                    lines_since_flush += 1
+                    now_m = time.monotonic()
+                    do_flush = (lines_since_flush >= 50) or (now_m - last_flush >= 0.5)
+                    if do_flush:
+                        lines_since_flush = 0
+                        last_flush = now_m
+                    _write_log(line + "\n", force_flush=do_flush)
                     if on_line:
-                        on_line(line)
+                        try:
+                            on_line(line)
+                        except Exception:
+                            pass
 
             t = threading.Thread(target=reader, daemon=True)
             t.start()
             start_mono = time.monotonic()
 
             while proc.poll() is None:
+                if self.interrupted:
+                    self.terminate_active(force=False)
+                    try:
+                        proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        self.terminate_active(force=True)
+                    break
                 if self.timeout_sec > 0 and (time.monotonic() - start_mono) > self.timeout_sec:
                     self.timed_out = True
-                    lf.write(f"\n[DEXSECT TIMEOUT] Process exceeded {self.timeout_sec}s limit; terminating.\n")
-                    lf.flush()
+                    _write_log(f"\n[DEXSECT TIMEOUT] Process exceeded {self.timeout_sec}s limit; terminating.\n", force_flush=True)
                     self.terminate_active(force=False)
                     try:
                         proc.wait(timeout=2.0)
@@ -133,12 +190,21 @@ class CommandRunner:
                             pass
                     break
                 if on_tick:
-                    on_tick()
+                    try:
+                        on_tick()
+                    except Exception:
+                        pass
                 time.sleep(0.25)
 
             t.join(timeout=2.0)
-            rc = proc.returncode if proc.returncode is not None else (-9 if self.timed_out else -1)
-
-        with self._proc_lock:
-            self._active_proc = None
-        return rc
+            return proc.returncode if proc.returncode is not None else (-9 if self.timed_out else -1)
+        finally:
+            with log_lock:
+                log_closed = True
+                try:
+                    lf.flush()
+                    lf.close()
+                except Exception:
+                    pass
+            with self._proc_lock:
+                self._active_proc = None

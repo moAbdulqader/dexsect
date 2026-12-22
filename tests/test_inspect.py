@@ -4,6 +4,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from dexsect import __version__
 from dexsect.cli import _build_numbered_run_dir, _resolve_target_shortcut, main as cli_main
 from dexsect.core.config import RunConfig
 from dexsect.core.context import ArtifactUnit, PipelineContext, WorkspaceState
@@ -94,7 +95,7 @@ class TestInspectAndReport(unittest.TestCase):
             ws.save()
 
             cfg = RunConfig(target_path=root, output_dir=root, quiet=True)
-            ctx = PipelineContext(cfg=cfg, state=ws, ui=TerminalDashboard("3.1.0", quiet=True))
+            ctx = PipelineContext(cfg=cfg, state=ws, ui=TerminalDashboard(__version__, quiet=True))
             InspectPlugin().execute(ctx, profile="standard")
 
             rpt_ar = ReportPlugin().execute(ctx, formats=["html", "md", "json"], lang="ar")

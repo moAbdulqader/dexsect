@@ -2,477 +2,376 @@
   <img src="https://raw.githubusercontent.com/moAbdulqader/dexsect/main/docs/images/banner.png" alt="DexSect Banner" width="100%">
 </p>
 
-# DexSect
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/moAbdulqader/dexsect/main/favicon.png" alt="DexSect Logo" width="34" align="absmiddle" />
+  DexSect
+</h1>
 
-> **Cross-Platform Android Unpacking, Catalog-Driven Static Inspection & Reporting Toolkit**  
-> Zero mandatory Python dependencies — built for **Linux**, **macOS**, **Windows**, and **Termux (Android ARM64)**.
+<p align="center">
+  <strong>One command turns hostile Android binaries into evidence-grade, queryable workspaces.</strong><br/>
+  <strong>DexSect</strong> (<em>Dex + Dissect</em>) &mdash; Cross-Platform <strong>Android APK / XAPK / APKS / APKM Static Analysis &amp; Reverse Engineering</strong> CLI Toolkit<br/>
+  Zero mandatory Python dependencies &bull; ~191 KB wheel baseline &bull; Runs on <strong>Linux, macOS, Windows &amp; Termux (ARM64)</strong>
+</p>
 
-[![Version: v4.2.0](https://img.shields.io/badge/version-4.2.0-FF8C24.svg)](https://github.com/moAbdulqader/dexsect)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![PyPI version](https://img.shields.io/pypi/v/dexsect.svg)](https://pypi.org/project/dexsect/)
-[![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20mandatory-34D399.svg)](#installation)
+<p align="center">
+  <a href="https://github.com/moAbdulqader/dexsect"><img src="https://img.shields.io/badge/version-4.3.0-FF8C24.svg" alt="Version 4.3.0"></a>
+  <a href="https://pypi.org/project/dexsect/"><img src="https://img.shields.io/pypi/v/dexsect.svg" alt="PyPI version"></a>
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.10%2B-blue.svg" alt="Python 3.10+"></a>
+  <a href="#installation"><img src="https://img.shields.io/badge/dependencies-zero%20mandatory-34D399.svg" alt="Zero Dependencies"></a>
+  <a href="https://github.com/moAbdulqader/dexsect/blob/main/docs/EXTRACTION_CATALOG.md"><img src="https://img.shields.io/badge/Catalog-148%20Local%20%2B%205%20Future%20%3D%20153-B83B5E.svg" alt="153 Catalog Specs"></a>
+  <a href="#interactive-reports--sarif-210"><img src="https://img.shields.io/badge/SARIF-2.1.0%20%2B%20CWE-FF8C24.svg" alt="SARIF 2.1.0"></a>
+  <a href="#interactive-reports--sarif-210"><img src="https://img.shields.io/badge/Reports-10%20Locales%20(LTR%20%26%20RTL)-purple.svg" alt="10 Languages"></a>
+  <a href="https://github.com/moAbdulqader/dexsect/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT License"></a>
+</p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/moAbdulqader/dexsect/blob/main/LICENSE)
-[![Catalog: 153 Items](https://img.shields.io/badge/Extraction%20Catalog-153%20Specs%20%7C%2018%20Domains-B83B5E.svg)](https://github.com/moAbdulqader/dexsect/blob/main/docs/EXTRACTION_CATALOG.md)
-[![SARIF 2.1.0](https://img.shields.io/badge/SARIF-2.1.0-FF8C24.svg)](#-multilingual-interactive-reports--sarif-210)
-[![Report Locales: 10 Languages](https://img.shields.io/badge/Reports-10%20Languages%20(LTR%20%26%20RTL)-purple.svg)](#-multilingual-interactive-reports--sarif-210)
+---
 
-**DexSect** (*Dex + Dissect*) is a resilient, modular static reverse-engineering and binary inspection platform built for security researchers, malware analysts, DFIR teams, and Android engineers. Point it at an `.apk`, a split bundle (`.xapk`, `.apks`, `.apkm`), an externally unpacked folder, or a standalone `.dex`, `.so`, `.bundle`, or binary `AndroidManifest.xml`—and DexSect transforms it into a clean, numbered, **SQLite + FTS5** indexed workspace backed by an evidence-only **153-item Extraction Catalog**, complete with file/line provenance, confidence scoring, scope isolation (`app` vs `third_party`), cross-layer tracing (`trace`), version diffing (`diff`), built-in & custom rule packs (`--rules`), **SARIF 2.1.0** output, and an interactive desktop/mobile HTML5 dashboard in **10 full languages**.
+## Try It in 10 Seconds
+
+~~~bash
+pip install dexsect
+dexsect app.apk
+~~~
+
+No Docker. No web server. No database setup. No 10-flag incantation.
+
+That single command peeks the package identity, unpacks `.apk`/`.xapk`/`.apks`/`.apkm` (including nested payloads and split APKs), orchestrates external decompilers **with automatic crash/OOM recovery**, runs **153-item catalog inspection + built-in rules**, builds a **SQLite `findings.db` v2** workspace with a transparent **Coverage Ledger**, and generates offline **HTML5 (desktop + mobile), Markdown, JSON, and SARIF 2.1.0** reports:
+
+~~~text
+╭────────────────────────────────────────────────────────────────────╮
+│ ◆ DexSect v4.3.0 · Run Summary                   [COMPLETED] 00:42 │
+╰────────────────────────────────────────────────────────────────────╯
+  Target     : app.apk (SINGLE_APK)
+  Workspace  : dexsect_runs/01_com.example.app_2.4.1-20261222  [ID: 01]
+  Identity   : com.example.app  v2.4.1 (241) · SDK 24 -> 35
+  Stack      : Native Android (Kotlin/Java) + Flutter
+
+  Execution Stages
+  ──────────────────────────────────────────────────────────────────
+  ✓ decode       COMPLETED   00:00:14  12,840 files (86.4 MB)
+  ✓ decompile    COMPLETED   00:00:19  4,312 java/kt files
+  ✓ fingerprint  COMPLETED   00:00:01  1 unit(s)
+  ✓ frameworks   COMPLETED   00:00:03  3 unpacked
+  ✓ native       COMPLETED   00:00:02  2 .so · 7 JNI
+  ✓ map          COMPLETED   <1s       UNPACK_MAP.txt / .md
+  ✓ inspect      COMPLETED   2.4s      6,184 findings · 16 domains · #a9f4c12e0b
+  ✓ report       COMPLETED   0.5s      4 file(s) (EN)
+
+  Analysis Highlights
+  ──────────────────────────────────────────────────────────────────
+  Scope Split     : app=1,940 · 3rd_party=3,890 · boilerplate=354
+  Attack Surface  : Unprotected Exported=2 · Signing=Release Cert
+  Intelligence    : Domains=28 · Secrets=1 · JNI=7 · CustomRules=4
+  Coverage Ledger : 2 cap/skip event(s) (dropped=18)
+
+  Next Steps
+  ──────────────────────────────────────────────────────────────────
+  $ dexsect query 01 --summary
+  $ dexsect query 01 --id ACT-005,NET-001 --scope app --format table
+  $ dexsect trace 01 MainActivity
+────────────────────────────────────────────────────────────────────
+~~~
+
+*(Illustrative output format; actual counts and timings vary by target and device.)*
 
 ---
 
 ## Table of Contents
 
-- [Why DexSect?](#why-dexsect)
-- [What's New in v4.2.0, v4.1.0 & v4.0.0](#whats-new-in-v420-v410--v400)
-- [Architecture](#architecture)
+- [Why People Switch to DexSect](#why-people-switch-to-dexsect)
+- [Adaptive Execution: Works on Any Device](#adaptive-execution-works-on-any-device)
 - [Installation](#installation)
-- [Quick Start](#quick-start)
-- [Unpacking Pipeline & Binary Resilience](#unpacking-pipeline--binary-resilience)
-- [Catalog-Driven Inspection, Confidence & Scope](#catalog-driven-inspection-confidence--scope)
-- [Cross-Layer Trace, Version Diff, Rules & Sharing](#cross-layer-trace-version-diff-rules--sharing)
-- [Flexible Query, Search & Export](#flexible-query-search--export)
-- [Multilingual Interactive Reports & SARIF 2.1.0](#multilingual-interactive-reports--sarif-210)
+- [Quick Start & One-Command Customization](#quick-start--one-command-customization)
+- [Architecture](#architecture)
+- [What the 10 Inspectors Cover](#what-the-10-inspectors-cover)
+- [Command Reference](#command-reference)
+- [Interactive Reports & SARIF 2.1.0](#interactive-reports--sarif-210)
 - [Standalone Single-Artifact Tools](#standalone-single-artifact-tools)
-- [CLI Reference & Built-in Help](#cli-reference--built-in-help)
-- [Workspace Directory Layout](#workspace-directory-layout)
-- [Framework & Binary Support Matrix](#framework--binary-support-matrix)
-- [Configuration, Security & Extensibility](#configuration-security--extensibility)
-- [Testing & Verification](#testing--verification)
+- [Python Parser & Plugin API](#python-parser--plugin-api)
+- [Configuration](#configuration)
+- [What Is New in v4.3.0](#what-is-new-in-v430)
+- [Verification, Security & Roadmap](#verification-security--roadmap)
 
 ---
 
-## Why DexSect?
+## Why People Switch to DexSect
 
-Real-world Android targets routinely defeat single-tool workflows:
+Most Android static tools look great on toy APKs—and break the moment you throw a real production app or malware sample at them. DexSect was built around the failure modes that actually waste hours:
 
-* **Split Bundles & Nested Payloads:** Modern apps arrive fragmented across `.xapk`/`.apks`/`.apkm` archives or conceal secondary `.apk`/`.dex` payloads inside `assets/` and `res/`.
-* **JADX OOM & Resource Protectors:** Large 15+ DEX apps trigger `OutOfMemoryError` in `jadx`, heavily obfuscated methods fail decompilation, and `AndResGuard` breaks `apktool`.
-* **Hidden & Stripped Native Code:** Malware and SDKs hide `.so` ELF binaries inside `assets/` or `jniLibs/` (even with no `lib/` directory) or strip ELF section headers (`e_shoff = 0`) and symbols.
-* **Third-Party SDK Starvation:** Tens of thousands of ad, telemetry, and boilerplate strings drown out the application's actual logic in naive scanners.
-* **Cross-Platform & Minified Apps:** Business logic often resides inside **Flutter** (`libapp.so`), **React Native** (`index.android.bundle` / **Hermes** bytecode), **Unity** (`IL2CPP` / `Mono`), **Cordova / Ionic / Capacitor**, **Xamarin**, `.js.map` SourceMaps, or single-line `.min.js` bundles.
-
-**DexSect handles every one of these failure modes out of the box using only the Python 3.10+ standard library, while seamlessly orchestrating optional external tools when installed.**
+| Real-World Problem | What Happens in Naive Workflows | What DexSect Does Automatically |
+| :--- | :--- | :--- |
+| **Massive 15+ DEX apps** | `jadx` crashes with `OutOfMemoryError` and leaves nothing | Sorts root `classes*.dex` (`1..N`), falls back to **per-DEX decompilation**, logs failed methods in `jadx_failed_items.json`, and scans matching `.smali` classes (`COD-GAP-001/002`). |
+| **`AndResGuard` / broken resources** | `apktool` aborts completely | Retries automatically across `--all-src` / `--jobs` (version-gated: `--jobs >= 2.10.0`, `--all-src >= 3.0.0`) down to `--no-res`, then restores readable `AndroidManifest.xml` via pure-Python `axml.py`. |
+| **Hidden or stripped `.so` native libs** | Missed outside `lib/` or unreadable with `e_shoff = 0` | Scans `assets/`, `jniLibs/`, `res/raw/`, `unknown/`, and `zip://` entries even with no `lib/` folder; parses stripped/partial-stripped ELF32/64 via `PT_DYNAMIC` + `DT_GNU_HASH` with `NX`, **Full/Partial RELRO**, `PIE`, and `Stack Canary` (`STT_OBJECT` `__stack_chk_guard`). |
+| **Split APKs & nested payloads** | JNI links break; inner `.apk`/`.dex` are ignored | Recursively unpacks embedded `.apk` payloads (SHA-256 deduplicated up to `--max-depth`), decompiles `assets/*.dex`, and matches `COD-003` Java/Kotlin `external fun` & `Outer$Inner` across `MAIN`/`SPLIT` units. |
+| **3rd-party SDK noise** | Thousands of ad/telemetry hits bury app logic | Tags every finding as `app`, `third_party`, or `boilerplate`—capping noisy SDK rules in `standard` mode while keeping **`scope == "app"` uncapped**. |
+| **Silent truncation** | Tools quietly drop rows after arbitrary limits | Logs every cap, long-line skip (`> 2048`), >25 MB asset hash skip, and `--only`/`--skip` scope filter in the SQLite **`coverage_events` Coverage Ledger**—surfaced in CLI, JSON, Markdown, and HTML. |
+| **Heavy / fragile installs** | Docker, Django, or Rust/PyO3 builds fail on Termux or Python 3.14+ | **Zero mandatory Python dependencies (`dependencies = []`)**—pure stdlib across Linux, macOS, Windows, and Termux ARM64 (`~191 KB` wheel). |
+| **Cross-platform / minified apps** | Logic hides in Hermes, Flutter, Unity, or `.min.js` | Built-in pure-Python extractors for **Flutter**, **React Native (Plain JS & Hermes)**, **Unity (IL2CPP & Mono)**, **Cordova/Ionic/Capacitor**, **Xamarin**, and **`.js.map` SourceMap** recovery—plus optional delegation to `blutter`, `hermes-dec`, `Il2CppDumper`, and `ilspycmd`. |
 
 ---
 
-## What's New in v4.2.0, v4.1.0 & v4.0.0
+## Adaptive Execution: Works on Any Device
 
-### v4.2.0 — Production Hardening, Full Local Catalog Coverage & Precision
-* **100% Local Catalog Coverage (148/148 Specs):** Completed `PER-012` (permission references across `res/` XML), `SEC-007` FileProvider exposure (`root-path` / `external-path`), `REC-005` receiver permissions, and `RES-002` `arrays.xml` parsing (`<string-array>` / `<array>`), alongside full AAPT2 `ResourceMap` attribute resolution (`scheme`, `host`, `networkSecurityConfig`, `compileSdkVersion`, `autoVerify`, `readPermission`, etc.) and UTF-8 BOM handling in `axml.py`.
-* **Deep Binary & Smali Resilience:**
-  * Fixed hidden `.so`/ELF discovery in `assets/`/`jniLibs/` even when `lib/` does not exist, while strictly honoring `--all-so False` on framework-only hybrid apps.
-  * Enabled `PT_DYNAMIC` ELF fallback on partial-stripped `.so` binaries and added `_0xxxx` Unicode decoding (e.g. `$` for inner classes) in JNI demangling.
-  * Dual-certificate inspection across **v1 + v2/v3/v3.1** signing blocks (catching v3 key-rotation certificates without duplicating identical certs).
-  * Extended Smali gap fallback (`COD-GAP-001/002`) to partially-failed JADX classes and `$` inner classes with app-code priority, removed the 80-line Java import limit on class indexing, and enabled `smali*` scanning + `CUSTOM-CRYPTO-004` in `CustomRulesInspector`.
-* **Precision Scope, Trace, SARIF & Cross-Platform Safety:**
-  * Normalized relative manifest component names (`.MainActivity`) so `scope == "app"` and cross-layer `trace` stay accurate.
-  * Fixed `TracePlugin` library correlation (`libzlib.so`) and infix substring matching in `FindingsDB`, added `read_only=True` database mode, unit-scoped `--unit` re-inspection, wildcard `--only URL-*` filtering, and content-based `analysis_hash` for rules.
-  * Prioritized critical security findings (`SEC-*`, `SIG-006`) in **SARIF 2.1.0**, fixed HTML Explorer column alignment + `file://` clipboard copy, hardened Windows process-tree cleanup (`taskkill /T`), Windows-safe SourceMap paths, strict `is_relative_to()` Zip-Slip guards, and **100% UI + Markdown translation parity across all 10 built-in locales**.
+DexSect keeps its core lightweight and adapts cleanly to whatever environment and tools are available—from an Android phone running **Termux** to a desktop workstation or **CI/CD runner**:
 
-### v4.1.0 — Smali Gap Recovery, Confidence Scoring & DevSecOps
-* **Automatic JADX Failure Recovery (`COD-GAP-002`) & `--jadx-args`:** Captures JADX method warnings/errors into `jadx_failed_items.json` with automatic Smali fallback scanning and direct `--jadx-args` pass-through.
-* **Reliability & Confidence (`--confidence high|medium|low`):** Structural certainty scoring across all 153 catalog specifications inside `findings.db`.
-* **Built-in Rule Packs (`--rules builtin`):** Curated `crypto_audit`, `anti_analysis`, and `secrets_extended` packs ready immediately or composable with custom JSON packs.
-* **SARIF 2.1.0, `--deterministic`, `explain`, `pack`, `--low-mem` & Live UI Ticker:** OASIS SARIF 2.1.0 export, SHA-256 `analysis_hash`, workspace archiving (`.zip`/`.tar.gz`), catalog lookup, low-RAM preset, and background 0.25s terminal dashboard ticker.
+* **Zero mandatory Python packages:** Install with `pip install dexsect` anywhere Python `3.10+` exists (tested across `3.10`–`3.14`).
+* **Auto-adapts to installed tools (`dexsect doctor`):** Automatically discovers and uses `apktool`, `jadx`, `keytool`, `openssl`, `js-beautify`, `hbc-decompiler`/`hbc-disassembler`, `hbctool`, `blutter`, `Il2CppDumper`, `ilspycmd`, and `readelf` when present—and degrades gracefully using pure-Python parsers (`axml`, `bundle`, `elf`, `cert`) when optional tools are absent.
+* **Lazy tool probing:** Commands that do not need external tools (`map`, `report`, `query`, `search`, `trace`, `diff`, `pack`, `verify-pack`, `rm`, `gc`, `inspect` on existing workspaces) never invoke `discover_tools()`.
+* **Built for constrained hardware:** `--low-mem` automatically drops to `jobs=1`, `jadx_jobs=1`, `java_xmx=1024m`, skips language splits and `.so` raw string extraction, and keeps terminal summaries sized cleanly for narrow phone screens.
+* **Cross-platform reliability:** Native POSIX (`fcntl.flock`) **and** Windows (`msvcrt.locking`) registry locking, atomic temp-file writes, `taskkill /F /T /PID` process-tree cleanup on Windows, POSIX `SIGKILL` escalation, and UTF-8 / RTL / CJK width handling.
+* **Transparent honesty:** Signing output explicitly states **`verification=presence_only`** in `SIG-007`, HTML, Markdown, and SARIF (certificate extraction works offline today; full cryptographic signature digest verification and zero-Java `--engine pure` APK mode are scheduled for `v5.0.0` in [`docs/ROADMAP.md`](https://github.com/moAbdulqader/dexsect/blob/main/docs/ROADMAP.md)).
 
-### v4.0.0 — Unified Brand Identity & Deep Investigation
-* Official DexSect palette across redesigned TUI pipeline strip and responsive HTML v2 dashboard, global `dexsect runs` registry, scope isolation (`app | third_party | boilerplate`), `dexsect trace`, `dexsect diff`, `.js.map` SourceMaps, and 10 UI locales.
+---
+
+## Installation
+
+### 1. Install DexSect (Zero Python Dependencies)
+
+~~~bash
+pip install dexsect
+~~~
+
+Or from source:
+
+~~~bash
+git clone https://github.com/moAbdulqader/dexsect.git
+cd dexsect
+pip install --no-build-isolation -e ".[dev]"
+~~~
+
+### 2. System Tools (for Full APK Decoding & Decompilation)
+
+* **Termux (Android ARM64):**
+  ~~~bash
+  pkg update && pkg upgrade -y
+  pkg install python openjdk-21 apktool jadx git -y
+  termux-setup-storage
+  ~~~
+* **Linux (Debian / Ubuntu):**
+  ~~~bash
+  sudo apt update && sudo apt install -y python3 python3-pip openjdk-17-jre apktool jadx git
+  ~~~
+* **macOS (Homebrew):**
+  ~~~bash
+  brew install python openjdk@17 apktool jadx git
+  ~~~
+* **Windows (Winget / Scoop):**
+  ~~~powershell
+  winget install EclipseAdoptium.Temurin.17.JDK
+  scoop install apktool jadx
+  ~~~
+
+*(Optional framework unpackers: `pip install git+https://github.com/P1sec/hermes-dec.git` for Hermes bytecode, `pip install jsbeautifier` for JS formatting; `blutter`, `Il2CppDumper`, `ilspycmd`, and `readelf` are auto-detected if installed.)*
+
+Check your setup anytime:
+
+~~~bash
+dexsect doctor
+~~~
+
+---
+
+## Quick Start & One-Command Customization
+
+`dexsect app.apk` runs the full showcase pipeline out of the box—**Unpack -> 153-Item Inspect (+ built-in rules) -> HTML / Markdown / JSON / SARIF reports**—inside a numbered workspace:
+
+~~~text
+./dexsect_runs/01_com.example.app_2.4.1-20261222/
+~~~
+
+Want more control? Override only what you need:
+
+~~~bash
+# Full run with presets or custom language
+dexsect app.apk --lang ar                  # Arabic RTL report
+dexsect app.apk --low-mem                  # Mobile / low-RAM preset
+dexsect app.apk --profile deep             # Deep classes, ELF exports, DB samples & strings_fts
+dexsect app.apk --deterministic            # Path-independent analysis_hash & output_hash
+dexsect app.apk --resume                   # Resume an interrupted run cleanly
+
+# Opt out of defaults or target specific phases/sub-tasks
+dexsect app.apk --unpack-only              # Stage A unpacking only (alias: --no-inspect)
+dexsect app.apk --no-report                # Unpack + inspect, skip reports
+dexsect app.apk --no-rules                 # Skip bundled builtin rule packs
+dexsect app.apk --only decode,native,map   # Selected phases only
+dexsect app.xapk --skip lang-splits,so-strings
+~~~
+
+Sub-tasks supported by `--skip`: `smali`, `res`, `debug-info`, `lang-splits`, `embedded`, `inventory`, `disasm`, `so-strings`.
+
+Set `"default_lang": "ar"` once in `config.json` (see [Configuration](#configuration)), and a bare `dexsect app.apk` generates Arabic RTL reports automatically.
 
 ---
 
 ## Architecture
 
-DexSect strictly separates **Unpacking (`phases/`)**, **Inspection (`inspectors/` via `InspectPlugin`)**, **Investigation Plugins (`diff`, `trace`)**, and **Reporting (`reporting/` via `ReportPlugin`)** around `workspace.json` and `10_Analysis/findings.db`:
+DexSect strictly separates **Unpacking (`phases/`)**, **Inspection (`inspectors/` via `InspectPlugin`)**, **Investigation (`trace`, `diff`)**, and **Reporting (`reporting/` via `ReportPlugin`)** around two versioned contracts: `workspace.json` (Schema `3.0`) and `10_Analysis/findings.db` (Schema `v2`, `PRAGMA user_version = 2`):
 
-```text
+~~~text
   Target (.apk / .xapk / .apks / .apkm / .dex / .so / .bundle / .xml / dir)
         │
         ▼
   ┌─────────────────────────────────────────────────────────────────────┐
-  │  STAGE A :: UNPACKING PIPELINE (Named, Composable Phases)           │
+  │  STAGE A :: UNPACKING PIPELINE (phases/)                            │
   │  decode ──► decompile ──► fingerprint ──► frameworks ──► native     │
   │                                                            │        │
   │                                                  workspace.json +   │
   │                                                  UNPACK_MAP.txt/.md │
   └─────────────────────────────────────────────────────────────────────┘
         │
-        ▼  (--inspect or `dexsect inspect`)
+        ▼
   ┌─────────────────────────────────────────────────────────────────────┐
-  │  STAGE B :: 153-ITEM CATALOG ENGINE (9 Inspectors + Custom Rules)   │
+  │  STAGE B :: 153-ITEM CATALOG ENGINE (10 registered inspectors)      │
   │  bundle │ signing │ manifest │ resources │ dex │ assets_db          │
   │  code (shared scan + Smali fallback) │ native_fw │ scanner │ rules  │
-  │                     │                                               │
-  │                     ▼                                               │
-  │        10_Analysis/findings.db (SQLite + FTS5 findings & strings)   │
-  │        10_Analysis/inspection_summary.json (+ analysis_hash)        │
+  │                                                                     │
+  │  10_Analysis/findings.db  (Schema v2: FTS5 + coverage_events)       │
+  │  10_Analysis/inspection_summary.json  (analysis_hash & output_hash) │
   └─────────────────────────────────────────────────────────────────────┘
         │
-        ├──► `dexsect query` / `dexsect search`  (table, values, json, jsonl, csv, tsv, md)
-        ├──► `dexsect trace` / `dexsect diff` / `dexsect pack`
-        └──► STAGE C :: `dexsect report`         (HTML v2 / MD / JSON / SARIF 2.1.0)
-```
+        ├──► dexsect query / search / trace / diff
+        ├──► dexsect pack / verify-pack / rm / gc
+        └──► STAGE C :: dexsect report (HTML v2 / MD / JSON / SARIF 2.1.0)
+~~~
 
-### Repository Structure
+### Workspace Directory Layout
 
-```text
-dexsect/
-├── pyproject.toml
-├── LICENSE
-├── SECURITY.md
-├── CONTRIBUTING.md
-├── CODE_OF_CONDUCT.md
-├── CHANGELOG.md
-├── README.md
-├── .editorconfig
-├── .gitattributes
-├── .github/workflows/ci.yml             # Multi-OS CI (Ubuntu 3.10–3.14, macOS, Windows) + Ruff + Pytest
-├── docs/
-│   ├── API.md                           # Developer & plugin integration guide
-│   ├── EXTRACTION_CATALOG.md            # Human-readable specification of all 153 catalog items
-│   └── images/banner.png                # Project cover banner
-├── tests/                               # 44 unit, regression, integration & malformed-input fuzz tests
-└── src/dexsect/
-    ├── cli.py                           # Unified CLI, auto-detect router, shortcuts & help guides
-    ├── catalog/
-    │   └── EXTRACTION_CATALOG.json      # Machine-readable catalog schema (v1.1.0, 153 specs)
-    ├── locales/                         # 10 full JSON translations (en, ar, zh, es, fr, ru, pt, de, ja, tr)
-    ├── rules/                           # Bundled rule packs (crypto_audit, anti_analysis, secrets_extended)
-    ├── core/
-    │   ├── config.py                    # OS-aware tool discovery & user config.json
-    │   ├── context.py                   # WorkspaceState (workspace.json), ErrorRecord, PluginRegistry
-    │   ├── i18n.py                      # External JSON locale loader (built-in + custom locales)
-    │   ├── pipeline.py                  # Phase orchestrator, workspace resume & input auto-detection
-    │   ├── platform_utils.py            # Windows/POSIX VT100, XDG/AppData paths & global RunsRegistry
-    │   ├── runner.py                    # Cross-platform subprocess runner + process-tree timeout + JAVA_OPTS
-    │   ├── theme.py                     # Official DexSect brand palette & 24-bit Truecolor ANSI
-    │   ├── ui.py                        # Background-ticking live terminal UI with stage strip
-    │   └── utils.py                     # Chunked UTF-8/UTF-16LE strings, SHA-256, scandir, JS formatter
-    ├── parsers/
-    │   ├── axml.py                      # Pure-Python Binary AXML decoder (AOSP ResourceMap + BOM)
-    │   ├── bundle.py                    # .apk/.xapk/.apks/.apkm extractor, streaming peek & Zip-Slip guard
-    │   └── elf.py                       # Pure-Python ELF32/64 (SHT + PT_DYNAMIC fallback) & JNI demangler
-    ├── phases/                          # decode, decompile, fingerprint, frameworks, native, mapper
-    ├── inspectors/                      # 9 built-in catalog inspectors + custom_rules + text_scanner
-    ├── storage/
-    │   └── findings_db.py               # SQLite + FTS5 engine (read-write & read-only URI modes)
-    ├── plugins/                         # BaseAnalysisPlugin, InspectPlugin, ReportPlugin, DiffPlugin, TracePlugin
-    └── reporting/                       # UNPACK_MAP, HTML v2 dashboard, MD/JSON, Diff HTML & SARIF 2.1.0
-```
+~~~text
+dexsect_runs/01_com.example.app_2.4.1-20261222/
+├── workspace.json             # Central state, unit graph & hashes (Schema 3.0)
+├── 00_Bundle_Extracted/       # Extracted split APKs from .xapk/.apks/.apkm
+├── 01_Main_APK/decoded/       # Decoded main APK (Manifest, res, smali, assets, lib)
+├── 02_Split_APKs/             # Decoded split APKs
+├── 03_Embedded_APKs/          # Recursively decoded nested APKs
+├── 04_Java_Src/               # JADX sources + embedded_dex/ + jadx_failed_items.json
+├── 05_Frameworks/             # Flutter / RN / Unity / Web / Xamarin + sourcemaps_src/
+├── 06_Native_Libs/            # ELF metadata, JNI exports, symbols & strings per .so
+├── 07_Logs/                   # session.log, errors.log, errors.json, tasks/*.log
+├── 08_Inventory/              # apks.tsv, files.tsv, bundle_manifest.json
+├── 09_Reports/                # UNPACK_MAP.txt/.md + ANALYSIS_REPORT.html/.md/.json/.sarif
+└── 10_Analysis/               # findings.db (v2 + FTS5 + coverage_events) & summary JSON
+~~~
 
 ---
 
-## Installation
+## What the 10 Inspectors Cover
 
-### 1. System Prerequisites
+Backed by the official **153-item Extraction Catalog** (`148` local static specs implemented + `5` future optional enrichment specs `EXT-001..005` across `18` domains — [`docs/EXTRACTION_CATALOG.md`](https://github.com/moAbdulqader/dexsect/blob/main/docs/EXTRACTION_CATALOG.md)):
 
-* **Linux (Debian / Ubuntu):**
-  ```bash
-  sudo apt update && sudo apt install -y python3 python3-pip openjdk-17-jre apktool jadx git
-  ```
-* **macOS (Homebrew):**
-  ```bash
-  brew install python openjdk@17 apktool jadx git
-  ```
-* **Windows (Winget / Scoop):**
-  ```powershell
-  winget install EclipseAdoptium.Temurin.17.JDK
-  scoop install apktool jadx
-  ```
-* **Termux (Android ARM64):**
-  ```bash
-  pkg update && pkg upgrade -y
-  pkg install python openjdk-17 apktool jadx git -y
-  termux-setup-storage
-  ```
-
-### 2. Install DexSect
-
-* **From PyPI (Recommended):**
-  ```bash
-  pip install dexsect
-  ```
-
-* **From Source (GitHub):**
-  ```bash
-  git clone https://github.com/moAbdulqader/dexsect.git
-  cd dexsect
-  pip install --no-build-isolation -e .
-  ```
-  *(For development tools `pytest`, `pytest-cov`, and `ruff`: `pip install --no-build-isolation -e ".[dev]"`.)*
-
-### 3. Optional External Unpackers
-DexSect includes built-in pure-Python extractors for every supported framework and automatically delegates to external tools when available:
-```bash
-# React Native Hermes bytecode decompiler & disassembler (pure Python)
-pip install --upgrade git+https://github.com/P1sec/hermes-dec.git
-
-# High-accuracy JavaScript formatter
-pip install jsbeautifier
-```
-*(Also auto-detected when present in `PATH` or configured via `config.json`/env vars: `blutter`, `Il2CppDumper`, `ilspycmd`, `hbctool`, `readelf`.)*
-
-### 4. Verify Environment Health
-```bash
-dexsect doctor
-```
-
----
-
-## Quick Start
-
-### Unpack Only (Default Behavior)
-```bash
-dexsect app.apk
-```
-DexSect peeks the package name and version via its binary AXML decoder before decoding, creating a numbered workspace inside `./dexsect_runs/`:
-```text
-./dexsect_runs/01_com.example.app_1.4.2-20261208/
-```
-
-### Full End-to-End Pipeline (Unpack + 153-Item Inspect + Reports)
-```bash
-dexsect app.apk --inspect --report
-```
-
-### With Built-in Rules, Deterministic Hash & Low-Memory Preset
-```bash
-dexsect app.apk --low-mem --inspect --rules builtin --deterministic --report
-```
-
-### List Runs & Work Using Shortcuts From Anywhere
-```bash
-dexsect runs
-dexsect explain ACT-005
-dexsect query 01 --summary
-dexsect report latest --lang ar
-```
-
----
-
-## Unpacking Pipeline & Binary Resilience
-
-DexSect runs six named, composable phases (`decode` -> `decompile` -> `fingerprint` -> `frameworks` -> `native` -> `map`):
-
-* **Recursive Embedded APK & Hidden DEX Recovery:** Discovers secondary `.apk` files and hidden `assets/*.dex` payloads, deduplicates via `SHA-256`, and unpacks nested APKs cleanly up to `--max-depth`.
-* **Automatic `apktool --no-res` Fallback:** If resource-obfuscated APKs (`AndResGuard`) break `apktool`, DexSect automatically retries `--no-res` and restores readable `AndroidManifest.xml` via its pure-Python AXML parser.
-* **Automatic Per-DEX JADX Fallback & Error Capture:** If `jadx` hits `OutOfMemoryError` on massive multi-DEX APKs (15+ DEX files), DexSect naturally sorts root `classes*.dex` (`1..N`), extracts each DEX individually, decompiles one DEX at a time, and records failed methods in `jadx_failed_items.json`.
-* **Non-Standard `.so` Discovery & Stripped ELF Recovery:** Discovers ELF binaries in `lib/`, `assets/`, `jniLibs/`, and `unknown/` (even when `lib/` is absent), and falls back to `PT_DYNAMIC` + `DT_GNU_HASH` parsing for stripped or partial-stripped `.so` binaries.
-* **Granular Phase & Sub-Task Control (`--only` / `--skip`):**
-  * Whole phases: `decode`, `decompile`, `fingerprint`, `frameworks`, `native`, `map`
-  * Granular sub-tasks: `smali`, `res`, `debug-info`, `lang-splits`, `embedded`, `inventory`, `disasm`, `so-strings`
-  ```bash
-  dexsect app.xapk -j 4 --skip lang-splits,so-strings
-  dexsect app.apk --only decode,native,map
-  ```
-* **Safe Interrupts, `--timeout`, `--low-mem` & `--resume`:** Terminates child process trees cleanly on POSIX and Windows (`taskkill /T`), enforces `--timeout` limits, tunes mobile RAM via `--low-mem`, and resumes interrupted runs via `dexsect app.apk --resume` or `dexsect 01 --resume`.
-
----
-
-## Catalog-Driven Inspection, Confidence & Scope
-
-Guided by the official **153-item Extraction Catalog (`docs/EXTRACTION_CATALOG.md`)**, `dexsect inspect` guarantees **evidence-only** extraction backed by full provenance (`unit_id`, `scope`, `confidence`, `layer`, `file_path`, `line_no`, `class_name`, `method_name`):
-
-### Scope & Confidence Isolation
-* **Scope (`app` | `third_party` | `boilerplate`):** Manifest components (`ACT-*`, `SRV-*`, `REC-*`, `PRO-*`, `INT-*`, including relative `.Activity` shorthand), Java/Kotlin/Smali classes, and correlated URLs/domains (`URL-001`, `NET-001`) are tagged against the app's `packageName`. Third-party ad SDKs are capped cleanly in `standard` mode while **`scope == "app"` is never capped**. Boilerplate XML namespaces and `localhost`/`example.com` are tagged `boilerplate`.
-* **Confidence (`high` | `medium` | `low`):** Deterministic structural facts (Manifest, Certificates, DEX/ELF headers, SQLite schemas) carry `high` confidence, code/URL pattern matches carry `medium`, and heuristic candidates (Base64, secret regexes, raw strings) carry `low`.
-
-### What the Inspectors Cover
-
-| Inspector | Catalog IDs | Capabilities |
+| Inspector | Catalog IDs | What It Extracts |
 | :--- | :--- | :--- |
-| **`bundle`** | `BND-001..002` | Main, Split & nested Embedded APK hierarchy, sizes & `SHA-256` correlation |
-| **`signing`** | `SIG-001..007` | Parses **v1 (`.RSA/.DSA/.EC`) and v2/v3/v3.1 APK Signature Block (`APK Sig Block 42`)** X.509 certificates (`keytool`, `openssl`, plus built-in **pure-Python ASN.1 DER parser** with key-rotation deduplication) |
-| **`manifest`** | `APP-*`, `PER-001..009`, `ACT/SRV/REC/PRO-*`, `INT-001..004`, `SEC-001/002/007/008` | Metadata, `<queries>`, `<uses-feature>`, duplicate permissions, unprotected exported components, deep links & `autoVerify` App Links, `network_security_config.xml`, and `FileProvider` `res/xml/*.xml` path exposure |
-| **`resources`** | `RES-001..005`, `PER-012`, `CFG-001..003` | `public.xml`, `strings.xml`, `arrays.xml`, localization qualifiers, `res/xml` & `res/raw`, resource permission refs (`PER-012`), Firebase/Google/OAuth keys, `.env` and filtered config `.properties` |
-| **`dex`** | `DEX-001..004`, `APP-020` | Binary DEX headers (`035`/`037`), class/method/field/string counts, `META-INF/*.version` / `app-metadata.properties` / `kotlin-tooling-metadata.json` metadata, plus automatic Smali sensitive API scan (`DEX-004`) when Java sources are missing |
-| **`assets_db`** | `AST-001..005`, `DB-001..003` | Magic-byte inspection, `SHA-256` deduplication, ML model & nested archive detection, and read-only **SQLite** schema/row-count inspection (plus capped sample rows in `deep` mode) |
-| **`code`** | `COD-*`, `COD-GAP-001..002`, `KOT-*`, `REF-*`, `NAPI-*`, `PER-010/011`, `SEC-003..007` | Single-pass shared Java scan with multi-line call capture, Kotlin `@Metadata`, **Smali vs JADX recovery gap (including `$` inner classes & partially-failed JADX classes)**, undeclared permissions, reflection/`DexClassLoader`, WebView/Crypto/TrustManager/Anti-Tamper indicators |
-| **`native_fw`** | `NAT-001..005`, `FLT/RN/UNT/WEB/XAM` | ELF32/64 metadata, `BuildID`, **hardening flags (`NX`, `RELRO`, `PIE`, `Stripped`)**, **JNI `Java_*` cross-referencing** against Java `native` methods, and hybrid framework metadata |
-| **`scanner`** | `URL-001..004`, `NET-001..004`, `CFG-004/005`, `STR-*`, `NAT-006` | Multi-layer scanner across raw DEX strings, Java, Resources, Assets (un-truncated `.min.js` lines), Frameworks & Native strings: HTTP/WS/FTP/`file://`/`content://`/custom schemes, RFC-validated domains, IPv4, validated IPv6, Base64 with decoded preview, secrets & DB URIs |
-| **`custom_rules`** | `CUSTOM-*` | Bundled (`--rules builtin`) and user-defined JSON regex packs across Java, Smali, Resources, Assets, Frameworks & Native |
-
-### Inspection Profiles (`--profile`)
-* `--profile fast`: Manifest, Signing, Bundles, DEX Headers, Basic Resources/Assets, Native ELF metadata & hardening, Frameworks.
-* `--profile standard` *(default)*: Everything in `fast` + SQLite schemas, full URL/Custom-Scheme/IP/Secret/Code/API scanning, JADX recovery gap + Smali fallback, `PER-012`, JNI cross-referencing.
-* `--profile deep`: Everything in `standard` + full class catalog (`COD-001`), ELF symbol export tables (`NAT-004`), SQLite sample records (`DB-003`), UUIDs, complete `public.xml`, and full string indexing (`STR-001`) into `strings_fts` for `search --strings`.
+| **`bundle`** | `BND-001..002` | Main, Split & nested embedded APK hierarchy, sizes & SHA-256 correlation |
+| **`signing`** | `SIG-001..007` | v1 (`.RSA/.DSA/.EC`) and v2/v3/v3.1 certs via `dexsect.parsers.cert` (ASN.1 DER fallback, key-rotation dedup, explicit `verification=presence_only`) |
+| **`manifest`** | `APP-*`, `PER-001..009`, `ACT/SRV/REC/PRO-*`, `INT-001..004`, `SEC-001/002/007/008` | App permission inheritance, `API <= 16` providers, `enabled="false"` filtering, nested `network_security_config`, `FileProvider` exposure (`res/xml-*` guarded), deep links & App Links |
+| **`resources`** | `RES-001..005`, `PER-012`, `CFG-001..003` | `public.xml`, `strings.xml`, `arrays.xml`, real locale qualifiers (skipping `mcc*`/`mnc*`), Firebase/Google/OAuth IDs, `.env`/`.properties`, truncation tracking |
+| **`dex`** | `DEX-001..004`, `APP-020` | Binary DEX headers (`035`/`037`), embedded `assets/*.dex`, build tooling metadata, Smali sensitive invocations |
+| **`assets_db`** | `AST-001..005`, `DB-001..003` | Magic bytes, SHA-256 dedup (logging >25 MB skips), ML models, nested archives, read-only SQLite schemas (virtual tables skipped, 3s `progress_handler` guard) |
+| **`code`** | `COD-*`, `COD-GAP-001..002`, `KOT-*`, `REF-*`, `NAPI-*`, `PER-010/011`, `SEC-003..007` | Java/Kotlin/`embedded_dex` scan, `Outer$Inner` & `external fun`, Smali fallback (`DEX-004` when JADX absent), long-line skip ledger (`> 2048`), reflection, WebView, Crypto, TrustManager & anti-tamper refs |
+| **`native_fw`** | `NAT-001..005`, `FLT/RN/UNT/WEB/XAM` | ELF32/64 metadata, `BuildID`, `NX` / `RELRO` (Full/Partial) / `PIE` / `Stack Canary` / `Stripped`, cross-split JNI matching, framework artifacts (`zip://` supported) |
+| **`scanner`** | `URL-001..004`, `NET-001..004`, `CFG-004/005`, `STR-*`, `NAT-006` | ULEB128 DEX strings, Java/Smali/Resources/Assets/Frameworks/Native URLs, domains, IPv4 (`127.0.0.1:<port>` kept), IPv6, Base64 previews, secret candidates & DB URIs |
+| **`custom_rules`** | `CUSTOM-*` | Bundled (`crypto_audit` incl. Smali, `anti_analysis`, `secrets_extended`) and user JSON regex packs across all layers |
 
 ---
 
-## Cross-Layer Trace, Version Diff, Rules & Sharing
+## Command Reference
 
-### 1. Cross-Layer Correlation Trace (`dexsect trace`)
-Follow any class, library, URL, domain, permission, or JNI symbol across Manifest → Intents → Java/Smali → Native ELF → Network:
-```bash
-dexsect trace 01 MainActivity
-dexsect trace 01 libvidmatecodec --format json -o trace.json
-```
+List recorded workspaces anywhere with **`dexsect runs`**, then refer to them by ID (`01`) or `latest`:
 
-### 2. Version-to-Version Differential Analysis (`dexsect diff`)
-Compare two APK workspaces (`01` vs `02`) across metadata, permissions, exported components, deep links, domains/URLs, native `.so`/JNI, custom rules, and security indicators:
-```bash
-dexsect diff 01 02
-dexsect diff 01 02 --scope app --format md -o diff.md
-dexsect diff 01 02 --format html -o diff_report.html
-```
-
-### 3. Built-in & Custom Rule Packs (`--rules`)
-Activate all bundled packs (`crypto_audit` including Smali `CUSTOM-CRYPTO-004`, `anti_analysis`, `secrets_extended`) or pass custom JSON packs:
-```bash
-dexsect inspect 01 --rules builtin --report
-dexsect inspect 01 --rules builtin:crypto_audit,./my_rules.json --report
-dexsect query 01 --id CUSTOM-*
-```
-
-### 4. Portable Workspace Packing (`dexsect pack`)
-Bundle an entire workspace—or just the compact `workspace.json`, reports, `findings.db`, and logs (`--minimal`)—for sharing across teams:
-```bash
-dexsect pack 01 --minimal -o case_01_minimal.zip
-dexsect pack 01 --format tar.gz -o case_01_full.tar.gz
-```
-
----
-
-## Flexible Query, Search & Export
-
-Query `10_Analysis/findings.db` (read-only URI safe) and export into `table`, `values`, `json`, `jsonl`, `csv`, `tsv`, or `md`:
-
-```bash
-# Explain any Catalog ID in detail
+~~~bash
+# Query & search (default: full substring LIKE with zero false negatives; add --fts for fast FTS5 token-prefix)
 dexsect explain ACT-005
-
-# Discover all extracted Catalog IDs & counts (including STR-001)
 dexsect query 01 --summary
+dexsect query 01 --id ACT-005,SRV-002 --scope app --confidence high --format table
+dexsect query 01 --id NET-001 --scope app --unique --format values -o domains.txt
+dexsect query 01 --match MainAct --fts
+dexsect search 01 "https://.*api" --regex --format json -o apis.json
+dexsect search 01 firebase --strings --fts --unique
 
-# Filter by Catalog ID, Scope, Confidence, Layer, or Unit
-dexsect query 01 --id ACT-005 --scope app --format json -o app_exported.json
-dexsect query 01 --confidence high --id SEC-* --scope app --format table
-dexsect query 01 --id NET-001 --scope app --unique --format values -o app_domains.txt
-dexsect query 01 --id URL-001 --layer java,assets --unique --format csv -o urls.csv
-dexsect query 01 --id NAT-005 --unit 0001 --format md -o jni.md
+# Cross-layer correlation & version diffing
+dexsect trace 01 MainActivity
+dexsect trace 01 libnative --format json -o trace.json
+dexsect diff 01 02 --scope app --format html --lang ar -o v1_vs_v2.html
 
-# Substring or regex search across findings or FTS5 deep strings
-dexsect search 01 firebase --scope app --format table
-dexsect search latest "https://.*api" --regex --unique --format values
-dexsect search 01 "api_users" --strings --unique
-```
+# Inspect existing workspace with rules or targeted filters
+dexsect inspect 01 --rules builtin,./my_rules.json --deterministic
+dexsect inspect 01 --only manifest,ACT-005 --unit 0001
 
----
-
-## Multilingual Interactive Reports & SARIF 2.1.0
-
-Generate self-contained **`ANALYSIS_REPORT.html`**, **`ANALYSIS_REPORT.md`**, **`ANALYSIS_REPORT.json`**, and **`ANALYSIS_REPORT.sarif`** (zero internet/CDN required):
-
-```bash
-dexsect report 01
+# Reports (HTML/MD/JSON/SARIF) — single-format -o writes directly to that file
 dexsect report 01 --lang ar
 dexsect report 01 --format sarif -o dexsect.sarif
-dexsect report 01 --include-noise --full-json
-```
 
-### HTML5 Dashboard & SARIF Features
-* **DexSect Branded Desktop & Mobile UI:** Fixed navigation sidebar on desktop; smooth slide-out drawer on mobile with responsive cards (`<= 768px`).
-* **Executive Overview Tab:** Visual App vs 3rd-Party scope ratio bar, clickable Domain distribution bars, Signing certificates, Clean Domains cloud, Attack Surface summary & ELF hardening table.
-* **All Findings Master Explorer & 3 View Modes:** Switch seamlessly between **`Table`**, **`Cards`**, and **`Grouped by ID`** (collapsible accordions showing official Catalog descriptions).
-* **Precision Controls:** Quick multi-select **Catalog ID chips**, **Scope** (`All / App Code / 3rd-Party`), **Unit**, **Layer**, aligned **Column Visibility toggles**, **Regex** search, **Exclude** filter, **Sorting**, **Detail Inspector Modal** (with confidence & `file://`-compatible copy), and one-click export of filtered results to **JSON / CSV / TXT (Values)**.
-* **SARIF 2.1.0 Output:** Standards-compliant `ANALYSIS_REPORT.sarif` prioritizing high-severity security items (`SEC-*`, `SIG-006`) for GitHub Code Scanning, GitLab SAST, and VS Code SARIF Viewer.
-* **10 Built-in Locales (100% UI & Markdown Parity):**  
-  `en` (English), `ar` (العربية — RTL), `zh` (简体中文), `es` (Español), `fr` (Français), `ru` (Русский), `pt` (Português), `de` (Deutsch), `ja` (日本語), `tr` (Türkçe).
+# Portable archiving, tamper verification & cleanup
+dexsect pack 01 --minimal -o case_01.zip            # Embeds checksums.sha256
+dexsect verify-pack case_01.zip                     # Exits non-zero on any tampered/missing/extra file
+dexsect gc --partials --dry-run                     # Preview cleanup of *.partial_* recovery dirs
+dexsect gc --keep 5                                 # Keep newest 5 workspaces
+dexsect rm 01                                       # Delete workspace and unregister from index
+~~~
+
+Built-in CLI guides: `dexsect help query`, `dexsect help phases`, `dexsect help standalone`, `dexsect help diff`, `dexsect help rules`, `dexsect help examples`, and `dexsect catalog`.
+
+---
+
+## Interactive Reports & SARIF 2.1.0
+
+* **Self-Contained Offline HTML5 Dashboard:** Zero internet or CDN required. Desktop sidebar + mobile drawer, dark/light theme, `Table` / `Cards` / `Grouped by ID` views, multi-select Catalog ID chips, Scope (`app` / `third_party`), Unit & Layer filters, Regex & Exclude boxes, **Coverage Ledger** & **`presence_only` signing notice**, Detail Modal (`file://`-safe copy), and formula-safe JSON/CSV/TXT exports.
+* **10 Built-in Locales (Full UI, Domains, Diff HTML & Markdown parity):** `en`, `ar` (RTL), `zh`, `es`, `fr`, `ru`, `pt`, `de`, `ja`, `tr`.
+* **SARIF 2.1.0 for CI/CD:** Direct file output (`-o dexsect.sarif`), **`partialFingerprints` (`primaryLocationLineHash`)**, **`CWE` tags**, protected-component noise filtering (`SRV-002`/`REC-002`/`PRO-003` warn only when unprotected), `allowBackup`-only `SEC-001` lowered to `note`, and explicit `[verification=presence_only]` status on signing alerts.
 
 ---
 
 ## Standalone Single-Artifact Tools
 
-Operate directly on individual external files without needing a full APK pipeline:
+Use DexSect on a single file without running a full APK unpack:
 
-| Command | Target Example | Behavior |
-| :--- | :--- | :--- |
-| `dexsect decode <xml>` | `AndroidManifest.xml` | Pure-Python decoder converts Binary Android XML (AXML) to UTF-8 XML (`-o out.xml` or stdout) |
-| `dexsect decode <apk>` | `app.xapk` | Runs Apktool recursive decode & bundle extraction only |
-| `dexsect decompile <dex>` | `classes2.dex` | Decompiles standalone `.dex` (or `.apk`) via JADX |
-| `dexsect fingerprint <target>` | `app.apk` or `./decoded` | Inspects frameworks, Hermes version & packers directly from ZIP or unpacked dir |
-| `dexsect framework <file>` | `index.android.bundle` | Auto-detects Plain JS vs Hermes bytecode and beautifies/decompiles/disassembles it |
-| `dexsect framework <file>` | `libapp.so` / `global-metadata.dat` | Extracts Dart packages/strings/SDK version or Unity namespaces/symbols |
-| `dexsect native <so>` | `libnative.so` or `./lib/` | Parses ELF32/64 headers (`SHT` + `PT_DYNAMIC`), `DT_NEEDED`, `BuildID`, hardening flags, demangled `Java_*` JNI & strings |
-| `dexsect doctor` | — | Audits installed core tools, optional unpackers, OS family & available locales |
+| Command | Example | Pure Python? |
+| :--- | :--- | :---: |
+| `dexsect decode <xml>` | `dexsect decode AndroidManifest.xml -o manifest.xml` | Yes |
+| `dexsect native <so>` | `dexsect native libnative.so` | Yes |
+| `dexsect fingerprint <apk>` | `dexsect fingerprint app.apk` | Yes |
+| `dexsect framework <file/dir>` | `dexsect framework index.android.bundle` / `libapp.so` / `./www` | Yes (enhanced if external tools exist) |
+| `dexsect decompile <dex>` | `dexsect decompile classes2.dex` | Uses `jadx` |
+| `dexsect decode <apk>` | `dexsect decode app.xapk` | Uses `apktool` |
 
 ---
 
-## CLI Reference & Built-in Help
+## Python Parser & Plugin API
 
-```text
-dexsect [command] [target] [options]
+Embed DexSect's zero-dependency binary parsers directly in Python ([`docs/API.md`](https://github.com/moAbdulqader/dexsect/blob/main/docs/API.md)):
 
-Unpack & Pipeline Commands:
-  unpack (run)   Full customizable unpack pipeline (default when passing a target directly)
-  decode         Decode APK/Bundle via Apktool OR decode binary AndroidManifest.xml
-  decompile      Decompile APK or standalone .dex file to Java/Kotlin via JADX
-  fingerprint    Detect runtime stack, hybrid frameworks, Hermes version & packers
-  framework      Unpack standalone Flutter / React Native / Unity / Web / Xamarin artifacts
-  native         Unpack ELF32/64 metadata, DT_NEEDED, exports/imports, JNI & strings
-  map            Regenerate UNPACK_MAP.txt and UNPACK_MAP.md from a workspace
+~~~python
+from pathlib import Path
+from dexsect.parsers.axml import decode_axml_file
+from dexsect.parsers.bundle import peek_package_identity
+from dexsect.parsers.cert import extract_v2_v3_certs, parse_cert_pure_python
+from dexsect.parsers.elf import parse_elf
+from dexsect.storage.findings_db import FindingsDB
 
-Inspection, Investigation & Reporting Commands:
-  inspect        Run 153-item catalog inspection + optional --rules into findings.db
-  query          Filter, summarize (--summary), extract & export findings
-  search         Fast substring, FTS5, or regex search across findings or deep strings
-  trace          Correlate a class, URL, library, permission, or JNI symbol across all layers
-  diff           Compare two workspaces (Terminal, Markdown, JSON, or interactive HTML)
-  report         Generate responsive HTML (10 languages), Markdown, JSON & SARIF 2.1.0 reports
-  pack           Export workspace as portable .zip or .tar.gz archive (--minimal supported)
-  explain        Explain any Catalog ID (domain, reliability, sources & query example)
-  runs           List all recorded DexSect workspaces across runs
-  catalog        Browse the official 153-item Extraction Catalog
+pkg, ver = peek_package_identity(Path("app.xapk"))
+xml_text = decode_axml_file(Path("AndroidManifest.xml"))
+elf_info = parse_elf(Path("libnative.so"))  # relro_level, stack_canary, jni_exports
+schemes, der_certs = extract_v2_v3_certs(Path("app.apk"))
+cert = parse_cert_pure_python(der_certs[0][1]) if der_certs else None
 
-Guides & Diagnostics:
-  help [topic]   Detailed CLI guides (topics: query, phases, standalone, diff, rules, examples)
-  doctor         Inspect installed system tools, locales & environment health
-```
+db = FindingsDB(Path("./dexsect_runs/01_pkg/10_Analysis/findings.db"), read_only=True)
+hits = db.query_findings(catalog_ids=["ACT-005"], scopes=["app"], text_query="Main")
+cov = db.coverage_summary()
+db.close()
+~~~
 
-Run `dexsect --help`, `dexsect -help`, or `dexsect help <topic>` anytime in your terminal.
+Full API & custom inspector/plugin guide: [`docs/API.md`](https://github.com/moAbdulqader/dexsect/blob/main/docs/API.md).
 
 ---
 
-## Workspace Directory Layout
+## Configuration
 
-```text
-dexsect_runs/01_com.example.app_1.0.0-20261208/
-├── workspace.json             # Central state, paths & analysis_hash (Schema 3.0)
-├── 00_Bundle_Extracted/       # Extracted split APKs from .xapk/.apks/.apkm
-├── 01_Main_APK/decoded/       # Decoded main APK (AndroidManifest.xml, res, smali, assets, lib)
-├── 02_Split_APKs/             # Decoded split APKs
-├── 03_Embedded_APKs/          # Recursively decoded embedded APKs (clean non-duplicated paths)
-├── 04_Java_Src/               # Decompiled Java/Kotlin sources (JADX + embedded_dex/ + jadx_failed_items.json)
-├── 05_Frameworks/             # Unpacked Flutter / RN / Unity / Web / Xamarin + sourcemaps_src/
-├── 06_Native_Libs/            # ELF metadata, demangled JNI exports, symbols & strings per .so
-├── 07_Logs/                   # session.log, errors.log, errors.json, tasks/*.log
-├── 08_Inventory/              # apks.tsv, files.tsv, bundle_manifest.json
-├── 09_Reports/                # UNPACK_MAP.txt/.md + ANALYSIS_REPORT.html/.md/.json/.sarif
-└── 10_Analysis/               # findings.db (SQLite + FTS5) & inspection_summary.json
-```
+Create `~/.config/dexsect/config.json` (Linux / macOS / Termux) or `%APPDATA%\dexsect\config.json` (Windows) to set persistent defaults and custom tool paths:
 
----
-
-## Framework & Binary Support Matrix
-
-| Runtime / Target | Built-in Capabilities (Zero External Python Deps) | Optional Tool Integration |
-| :--- | :--- | :--- |
-| **Native (Java / Kotlin)** | Apktool decode (`--no-res` fallback), JADX decompile + Per-DEX fallback + Smali gap fallback, AXML decoder (`ResourceMap` + BOM), v1/v2/v3/v3.1 cert parser (ASN.1 DER), ELF32/64 (`SHT` + `PT_DYNAMIC`) & JNI demangler | `apktool`, `jadx`, `keytool`/`openssl`, `readelf` |
-| **Flutter** | `flutter_assets` index, `package:*.dart` extraction, Dart SDK version hints, `libapp.so` UTF-8/UTF-16LE strings | `blutter` |
-| **React Native (JS)** | Comment-aware linear JS pretty-printer + **`.js.map` SourceMap reconstruction** | `js-beautify` |
-| **React Native (Hermes)** | HBC magic & version extraction + string table extraction | `hbc-decompiler`, `hbc-disassembler` (`hermes-dec`), `hbctool` |
-| **Unity (IL2CPP)** | `global-metadata.dat` encryption & version check, C# namespaces & strings | `Il2CppDumper` |
-| **Unity (Mono) / Xamarin** | `.dll` custom vs system inventory & UTF-16LE/UTF-8 metadata extraction | `ilspycmd` |
-| **Cordova / Ionic / Capacitor** | Pure-Python JS formatting across `www/` & `public/`, **`.js.map` SourceMap reconstruction** | `js-beautify` |
-
----
-
-## Configuration, Security & Extensibility
-
-### User Configuration (`~/.config/dexsect/config.json` or `%APPDATA%\dexsect\config.json`)
-```json
+~~~json
 {
   "runs_dir": "~/dexsect_runs",
+  "default_lang": "en",
   "jobs": 4,
   "jadx_jobs": 2,
   "java_xmx": "1536m",
@@ -482,32 +381,38 @@ dexsect_runs/01_com.example.app_1.0.0-20261208/
     "Il2CppDumper": "/usr/local/bin/Il2CppDumper"
   }
 }
-```
-
-### Security, Contributing & API
-* **Security Policy:** See [SECURITY.md](https://github.com/moAbdulqader/dexsect/blob/main/SECURITY.md) for threat model details and responsible vulnerability disclosure.
-* **Developer & Plugin API:** See [docs/API.md](https://github.com/moAbdulqader/dexsect/blob/main/docs/API.md) for programmatic `WorkspaceState`, `FindingsDB`, `BaseInspector`, and `BaseAnalysisPlugin` usage.
-* **Contributing & Changelog:** See [CONTRIBUTING.md](https://github.com/moAbdulqader/dexsect/blob/main/CONTRIBUTING.md), [CODE_OF_CONDUCT.md](https://github.com/moAbdulqader/dexsect/blob/main/CODE_OF_CONDUCT.md), and [CHANGELOG.md](https://github.com/moAbdulqader/dexsect/blob/main/CHANGELOG.md).
+~~~
 
 ---
 
-## Testing & Verification
+## What Is New in v4.3.0
 
-Run the automated suite (44 unit, integration, regression, catalog integrity & malformed-input fuzz tests):
-```bash
+* **One-command default pipeline (`dexsect app.apk`)** with opt-out flags (`--unpack-only`, `--no-report`, `--no-rules`, `--only`) and `default_lang`.
+* **`findings.db` v2 (`PRAGMA user_version = 2`)** with automatic migration + FTS5 rebuild, **Coverage Ledger (`coverage_events`)** surfaced across CLI/JSON/MD/HTML, and **zero-false-negative substring `LIKE` default** paired with explicit **`--fts`** FTS5 prefix search.
+* **Path-independent determinism:** canonical `output_hash` separated from `analysis_hash` (`--deterministic`).
+* **Pure-Python `dexsect.parsers.cert`** extracted from `signing_inspector.py`, plus **externalized HTML templates** (`reporting/templates/*.html` via `importlib.resources` + isolated wheel smoke test in CI).
+* **Hardened `SARIF 2.1.0`** (`SRV-002`/`REC-002`/`PRO-003` unprotected warnings, `partialFingerprints`, `CWE` tags, direct `-o file.sarif` output) and explicit **`presence_only`** signing disclosure in HTML, MD, and SARIF.
+* **Workspace lifecycle & integrity:** `dexsect pack` (`checksums.sha256`), **`dexsect verify-pack`**, `dexsect rm`, `dexsect gc`, lazy `discover_tools()`, Windows `msvcrt.locking` + POSIX `fcntl.flock`, and `Apktool --jobs >= 2.10.0`.
+* **Security & parser hardening:** Stored DOM XSS, CSV formula injection (Unicode whitespace/newline), Zip-Bomb/Zip-Slip/Symlink/`res/xml-*` Path Traversal, SourceMap limits & backslash normalization, `java_xmx` validation & override, ReDoS, SQLite virtual table & timeout guards, `elf.py` `STT_OBJECT` `__stack_chk_guard` & `SHT_DYNAMIC` bounds, `bundle.py` non-dict `manifest.json`, and `CODE_LINE_TOO_LONG_SKIP` ledgering.
+* **Expanded docs, automation & tests:** `docs/ROADMAP.md`, upgraded `docs/API.md` & `docs/EXTRACTION_CATALOG.md`, updated `CITATION.cff`, `.github/workflows/release.yml` (PyPI Trusted Publishing OIDC), issue/PR templates, and **`74` passing tests** (incl. regression, security & mutation fuzz suites).
+
+---
+
+## Verification, Security & Roadmap
+
+Run the full automated suite (pure stdlib `unittest` or `pytest`):
+
+~~~bash
 PYTHONPATH=src:tests python3 -m unittest discover -s tests -v
-```
+# Or with dev tools:
+ruff check src tests && pytest --cov=dexsect -v
+~~~
 
-Or with `pytest` coverage and `ruff` linting (after `pip install -e ".[dev]"`):
-```bash
-ruff check src tests
-pytest --cov=dexsect --cov-report=term-missing -v
-```
-
-GitHub Actions CI verifies every commit across **Ubuntu (Python 3.10–3.14)**, **macOS (Python 3.12)**, and **Windows (Python 3.12)**.
-
----
+* **CI Matrix:** Ubuntu (`Python 3.10–3.14`), macOS (`3.10`, `3.12`), Windows (`3.10`, `3.12`), `ruff` lint, `build` + `twine check`, and an isolated `.whl` template smoke test.
+* **Security Policy:** See [`SECURITY.md`](https://github.com/moAbdulqader/dexsect/blob/main/SECURITY.md) — DexSect enforces strict bounds for untrusted binaries and never executes APK code; always analyze hostile malware in an isolated VM/container.
+* **Roadmap:** See [`docs/ROADMAP.md`](https://github.com/moAbdulqader/dexsect/blob/main/docs/ROADMAP.md) — next up: `v4.3.1` (extended Hypothesis/Atheris parser fuzzing campaign), `v5.0.0` (`arsc.py`, structural `dex.py`, `--engine pure`, cryptographic signature digest verification, Golden-APK benchmarks), `v5.5.0` (Graph, Reachability, Semantic Diff, `MASVS v2`, `dexsect-action`), `v6.0.0` (`EXT-001..005` & CycloneDX SBOM), and `v6.5+` (zero-dependency `dexsect mcp` & SDK).
+* **Citation & Community:** [`CITATION.cff`](https://github.com/moAbdulqader/dexsect/blob/main/CITATION.cff) | [`CONTRIBUTING.md`](https://github.com/moAbdulqader/dexsect/blob/main/CONTRIBUTING.md) | [`CODE_OF_CONDUCT.md`](https://github.com/moAbdulqader/dexsect/blob/main/CODE_OF_CONDUCT.md) | [`CHANGELOG.md`](https://github.com/moAbdulqader/dexsect/blob/main/CHANGELOG.md)
 
 ## License
 
-MIT License — see [LICENSE](https://github.com/moAbdulqader/dexsect/blob/main/LICENSE).
+MIT License — see [`LICENSE`](https://github.com/moAbdulqader/dexsect/blob/main/LICENSE).

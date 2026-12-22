@@ -1,0 +1,25 @@
+name: Bug Report
+description: Report a crash, parser issue, or regression
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: DexSect Version
+      placeholder: "e.g. 4.3.0"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "OS, Python, Apktool/JADX versions"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command & Error Output
+      render: bash
+    validations:
+      required: true

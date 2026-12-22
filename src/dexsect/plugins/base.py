@@ -6,15 +6,15 @@ from ..core.context import PipelineContext
 
 class BaseAnalysisPlugin(ABC):
     """
-    Extension hook reserved for future Deep Inspection & Reporting engines.
-    Future plugins (e.g., Manifest Auditor, Secret/URL Scanner, HTML Reporter)
-    subclass this interface and read directly from ctx.state (workspace.json).
+    Extension hook for Inspection, Investigation & Reporting plugins.
+    Plugins subclass this interface, implement execute(ctx, **kwargs),
+    and can read directly from ctx.state (workspace.json) and FindingsDB.
     """
 
     name: str = "base_plugin"
     description: str = ""
 
     @abstractmethod
-    def execute(self, ctx: PipelineContext) -> Dict[str, Any]:
+    def execute(self, ctx: PipelineContext, **kwargs: Any) -> Dict[str, Any]:
         """Run analysis/reporting over the unpacked WorkspaceState."""
         raise NotImplementedError

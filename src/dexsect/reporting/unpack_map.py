@@ -9,6 +9,10 @@ def _md_cell(val: Any) -> str:
     return str(val if val is not None else "").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
 
+def _md_code(val: Any) -> str:
+    return str(val if val is not None else "").replace("`", "'").replace("\r", " ").replace("\n", " ")
+
+
 def generate_unpack_maps(state: WorkspaceState) -> Dict[str, Path]:
     state.report_dir.mkdir(parents=True, exist_ok=True)
     data = state.data
@@ -73,7 +77,7 @@ def generate_unpack_maps(state: WorkspaceState) -> Dict[str, Path]:
         "",
         "[4] WORKSPACE DIRECTORY MAP",
         "-" * 68,
-        "  workspace.json       -> Central structured index for future inspect/report plugins",
+        "  workspace.json       -> Central structured index for inspect/report plugins",
         "  00_Bundle_Extracted/ -> Split APKs extracted from .xapk/.apks/.apkm",
         "  01_Main_APK/         -> Decoded main APK (Manifest, res, smali, assets, lib)",
         "  02_Split_APKs/       -> Decoded split APKs",
@@ -92,10 +96,10 @@ def generate_unpack_maps(state: WorkspaceState) -> Dict[str, Path]:
     md_lines = [
         "# DexSect Execution & Unpack Map",
         "",
-        f"- **Version:** `{data.get('dexsect_version')}`",
-        f"- **Target:** `{_md_cell(data.get('target_input'))}` (`{data.get('input_kind')}`)",
-        f"- **Workspace:** `{_md_cell(data.get('workspace_root'))}`",
-        f"- **Updated:** `{data.get('updated_at')}`",
+        f"- **Version:** `{_md_code(data.get('dexsect_version'))}`",
+        f"- **Target:** `{_md_code(_md_cell(data.get('target_input')))}` (`{_md_code(data.get('input_kind'))}`)",
+        f"- **Workspace:** `{_md_code(_md_cell(data.get('workspace_root')))}`",
+        f"- **Updated:** `{_md_code(data.get('updated_at'))}`",
         "",
         "## 1. Phases Summary",
         "",
@@ -108,7 +112,7 @@ def generate_unpack_maps(state: WorkspaceState) -> Dict[str, Path]:
             f"{k}={v}" for k, v in pinfo.items()
             if k not in ("status", "duration_sec", "top_extensions")
         )
-        md_lines.append(f"| `{pname}` | `{pinfo.get('status', '-')}` | `{dur}` | {_md_cell(compact)} |")
+        md_lines.append(f"| `{_md_code(pname)}` | `{_md_code(pinfo.get('status', '-'))}` | `{dur}` | {_md_cell(compact)} |")
 
     md_lines.extend([
         "",
@@ -120,7 +124,7 @@ def generate_unpack_maps(state: WorkspaceState) -> Dict[str, Path]:
     for u in units:
         m = u.metrics
         md_lines.append(
-            f"| `{u.unit_id}` | `{_md_cell(u.name)}` | `{u.role}` | {u.depth} | {_md_cell(u.primary_stack or '-')} | "
+            f"| `{_md_code(u.unit_id)}` | `{_md_code(_md_cell(u.name))}` | `{_md_code(u.role)}` | {u.depth} | {_md_cell(u.primary_stack or '-')} | "
             f"{m.get('files_count', 0)} ({format_bytes(m.get('bytes_total', 0))}) | "
             f"{m.get('java_files', 0)} | {len(m.get('native_libs_unpacked', []))} |"
         )
@@ -128,13 +132,13 @@ def generate_unpack_maps(state: WorkspaceState) -> Dict[str, Path]:
     md_lines.extend(["", "## 3. Artifact Paths", ""])
     for u in units:
         md_lines.extend([
-            f"### `[{u.unit_id}] {u.name}`",
-            f"- **Source:** `{u.source_path}`",
-            f"- **Decode Dir:** `{u.decode_dir or '-'}`",
-            f"- **Manifest XML:** `{u.manifest_xml or '-'}`",
-            f"- **Java Src Dir:** `{u.java_dir or '-'}`",
-            f"- **Frameworks Dir:** `{u.frameworks_dir or '-'}`",
-            f"- **Native Libs Dir:** `{u.native_dir or '-'}`",
+            f"### `[{_md_code(u.unit_id)}] {_md_code(_md_cell(u.name))}`",
+            f"- **Source:** `{_md_code(_md_cell(u.source_path))}`",
+            f"- **Decode Dir:** `{_md_code(_md_cell(u.decode_dir or '-'))}`",
+            f"- **Manifest XML:** `{_md_code(_md_cell(u.manifest_xml or '-'))}`",
+            f"- **Java Src Dir:** `{_md_code(_md_cell(u.java_dir or '-'))}`",
+            f"- **Frameworks Dir:** `{_md_code(_md_cell(u.frameworks_dir or '-'))}`",
+            f"- **Native Libs Dir:** `{_md_code(_md_cell(u.native_dir or '-'))}`",
             "",
         ])
 
@@ -145,8 +149,8 @@ def generate_unpack_maps(state: WorkspaceState) -> Dict[str, Path]:
         md_lines.extend(["| Phase | Target | Exit Code | Message | Log |", "| :--- | :--- | :--- | :--- | :--- |"])
         for e in errors:
             md_lines.append(
-                f"| `{_md_cell(e.get('phase'))}` | `{_md_cell(e.get('target'))}` | `{e.get('exit_code')}` | "
-                f"{_md_cell(e.get('message'))} | `{_md_cell(e.get('log_file'))}` |"
+                f"| `{_md_code(_md_cell(e.get('phase')))}` | `{_md_code(_md_cell(e.get('target')))}` | `{e.get('exit_code')}` | "
+                f"{_md_cell(e.get('message'))} | `{_md_code(_md_cell(e.get('log_file')))}` |"
             )
 
     md_path.write_text("\n".join(md_lines) + "\n", encoding="utf-8")

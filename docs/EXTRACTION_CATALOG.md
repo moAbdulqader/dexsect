@@ -1,7 +1,27 @@
 # DexSect Official Extraction Catalog (v1.1.0)
 
-> **Total Specifications:** `153` items across `18` domains.  
-> **Rule:** Every local item requires direct evidence or deterministic local correlation from unpacked artifacts (`unit_id`, `file`, `line`/`offset`, `raw_value`).
+> **Total Specifications:** `153` items (`148` local static specs implemented + `5` future optional enrichment specs `EXT-001..005`) across `18` domains.  
+> **Rule:** Every local item requires direct evidence or deterministic local correlation from unpacked artifacts (`unit_id`, `layer`, `file`, `line`/`offset`, `scope`, `confidence`, `raw_value`).
+
+## Quick CLI Usage
+
+```bash
+# Explain any Catalog ID (domain, reliability, sources, provenance)
+dexsect explain ACT-005
+
+# Summarize what was extracted in workspace 01
+dexsect query 01 --summary
+
+# Filter by ID, scope, confidence & export
+dexsect query 01 --id ACT-005,SRV-002 --scope app --confidence high --format table
+dexsect query 01 --id NET-001 --scope app --unique --format values -o domains.txt
+```
+
+### Confidence & SARIF CWE Mapping
+* **`high`:** Deterministic structural facts (Manifest, Certificates, DEX/ELF headers, SQLite schemas).
+* **`medium`:** Code/API/URL correlation matches (e.g., `PER-010/011`, `REF-*`, `SEC-003..007`, `URL-*`).
+* **`low`:** Heuristic candidates (e.g., Base64, secrets regexes, deep string index `STR-001`).
+* **SARIF 2.1.0 (`--format sarif`):** Actionable alerts include `partialFingerprints` and CWE tags (`SEC-001` -> `CWE-489/319`, `SEC-002/003` -> `CWE-295`, `SEC-004/REF-003` -> `CWE-749`, `SEC-005` -> `CWE-327`, `SEC-007` -> `CWE-502/926`, `SEC-008/ACT-005/SRV-002/REC-002/PRO-003` -> `CWE-926`, `CFG-004/005` -> `CWE-798`, `SIG-006` -> `CWE-347`, `NAT-003` -> `CWE-693`, `PER-011` -> `CWE-276`, `REF-001` -> `CWE-470`).
 
 ## Summary by Domain
 

@@ -1,0 +1,62 @@
+name: Release & Publish (PyPI OIDC)
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify tag matches package version
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          PKG_VER="$(PYTHONPATH=src python -c 'import dexsect; print(dexsect.__version__)')"
+          test "$TAG_VER" = "$PKG_VER"
+      - run: pip install -e ".[dev]" && ruff check src tests && pytest -q
+      - run: pip install build twine && python -m build && twine check dist/*
+      - name: Smoke test wheel
+        run: |
+          python -m venv /tmp/rel_smoke
+          /tmp/rel_smoke/bin/pip install dist/*.whl
+          /tmp/rel_smoke/bin/dexsect --version
+          /tmp/rel_smoke/bin/python -c "from importlib.resources import files; assert files('dexsect.reporting').joinpath('templates/analysis_report.html').is_file()"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+
+  publish-pypi:
+    needs: build-verify
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from dexsect import __version__
 from dexsect.core.config import RunConfig
 from dexsect.core.context import ArtifactUnit, PipelineContext, WorkspaceState
 from dexsect.core.ui import TerminalDashboard
@@ -60,7 +61,7 @@ class TestPhase2Upgrades(unittest.TestCase):
             ))
             ws.save()
 
-            ctx = PipelineContext(cfg=RunConfig(target_path=root, output_dir=root, quiet=True), state=ws, ui=TerminalDashboard("3.1.0", quiet=True))
+            ctx = PipelineContext(cfg=RunConfig(target_path=root, output_dir=root, quiet=True), state=ws, ui=TerminalDashboard(__version__, quiet=True))
             InspectPlugin().execute(ctx, profile="standard")
 
             db = FindingsDB(root / "10_Analysis" / "findings.db")

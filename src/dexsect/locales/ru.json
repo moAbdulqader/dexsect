@@ -66,7 +66,21 @@
     "class_method": "Класс / Метод",
     "extra_meta": "Метаданные",
     "close_btn": "Закрыть",
-    "quick_id_hint": "Фильтр по ID каталога (нажмите для выбора):"
+    "quick_id_hint": "Фильтр по ID каталога (нажмите для выбора):",
+    "lbl_flags": "Флаги",
+    "no_cert_data": "Нет данных сертификата",
+    "no_native_so": "Нет нативных .so файлов",
+    "none_val": "Нет",
+    "scope_ratio_fmt": "Приложение {app}% / Сторонние {tp}%",
+    "showing_group_note": "Показано 80 из {n}. Переключитесь на Таблицу/Карточки или экспортируйте всё.",
+    "invalid_regex": "Недопустимое регулярное выражение",
+    "lbl_unit": "Модуль",
+    "lbl_scope": "Область",
+    "lbl_confidence": "Надежность",
+    "lbl_layer": "Слой",
+    "lbl_hits": "Повторы",
+    "lbl_class": "Класс",
+    "lbl_method": "Метод"
   },
   "kpis": {
     "total_findings": "Всего находок",
@@ -106,5 +120,38 @@
     "items_unit": "уникальных записей",
     "no_findings": "В этом разделе находок нет.",
     "none": "Нет"
+  },
+  "domains": {
+    "Application Identity": "Идентификация",
+    "Assets & Files": "Ресурсы и файлы",
+    "Bundles & Embedded": "Пакеты и вложения",
+    "Code Intelligence": "Анализ кода",
+    "Components": "Компоненты",
+    "Configuration & IDs": "Конфиги и ID",
+    "Custom Rules": "Свои правила",
+    "DEX & Smali": "DEX и Smali",
+    "Databases": "Базы данных",
+    "Frameworks": "Фреймворки",
+    "Intents & Deep Links": "Intents и Deep Links",
+    "Native Libraries": "Нативные библиотеки",
+    "Network & URLs": "Сеть и URL",
+    "Permissions": "Разрешения",
+    "Resources": "Ресурсы XML",
+    "Security Indicators": "Безопасность",
+    "Signing & Integrity": "Подпись и целостность",
+    "Strings & Constants": "Строки и константы"
+  },
+  "diff": {
+    "title": "Отчет сравнения версий DexSect",
+    "hdr_suffix": "Отчет сравнения",
+    "baseline": "База",
+    "target": "Цель",
+    "added_items": "Добавлено",
+    "removed_items": "Удалено",
+    "scope_filter": "Область",
+    "search_ph": "Поиск по добавленным и удаленным...",
+    "all_changes": "Все изменения (+ и -)",
+    "added_only": "Только добавленные (+)",
+    "removed_only": "Только удаленные (-)"
   }
 }

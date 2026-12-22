@@ -66,7 +66,21 @@
     "class_method": "Klasse / Methode",
     "extra_meta": "Strukturierte Metadaten",
     "close_btn": "Schließen",
-    "quick_id_hint": "Nach Katalog-ID filtern (Klicken zum Umschalten):"
+    "quick_id_hint": "Nach Katalog-ID filtern (Klicken zum Umschalten):",
+    "lbl_flags": "Flags",
+    "no_cert_data": "Keine Zertifikatsdaten",
+    "no_native_so": "Keine nativen .so-Dateien",
+    "none_val": "Keine",
+    "scope_ratio_fmt": "App {app}% / Drittanbieter {tp}%",
+    "showing_group_note": "Zeige 80 von {n}. Für alle zu Tabelle/Karten wechseln oder exportieren.",
+    "invalid_regex": "Ungültiger Regex-Ausdruck",
+    "lbl_unit": "Einheit",
+    "lbl_scope": "Bereich",
+    "lbl_confidence": "Sicherheit",
+    "lbl_layer": "Ebene",
+    "lbl_hits": "Treffer",
+    "lbl_class": "Klasse",
+    "lbl_method": "Methode"
   },
   "kpis": {
     "total_findings": "Gesamtfunde",
@@ -106,5 +120,38 @@
     "items_unit": "eindeutige Einträge",
     "no_findings": "Keine Funde in diesem Abschnitt.",
     "none": "Keine"
+  },
+  "domains": {
+    "Application Identity": "App-Identität",
+    "Assets & Files": "Assets & Dateien",
+    "Bundles & Embedded": "Bundles & Eingebettetes",
+    "Code Intelligence": "Code-Analyse",
+    "Components": "Komponenten",
+    "Configuration & IDs": "Konfiguration & IDs",
+    "Custom Rules": "Eigene Regeln",
+    "DEX & Smali": "DEX & Smali",
+    "Databases": "Datenbanken",
+    "Frameworks": "Frameworks",
+    "Intents & Deep Links": "Intents & Deep Links",
+    "Native Libraries": "Native Bibliotheken",
+    "Network & URLs": "Netzwerk & URLs",
+    "Permissions": "Berechtigungen",
+    "Resources": "Ressourcen",
+    "Security Indicators": "Sicherheitsindikatoren",
+    "Signing & Integrity": "Signatur & Integrität",
+    "Strings & Constants": "Zeichenketten & Konstanten"
+  },
+  "diff": {
+    "title": "DexSect Differenzbericht",
+    "hdr_suffix": "Differenzbericht",
+    "baseline": "Basis",
+    "target": "Ziel",
+    "added_items": "Hinzugefügt",
+    "removed_items": "Entfernt",
+    "scope_filter": "Bereichsfilter",
+    "search_ph": "Geänderte Funde durchsuchen...",
+    "all_changes": "Alle Änderungen (+ & -)",
+    "added_only": "Nur Hinzugefügt (+)",
+    "removed_only": "Nur Entfernt (-)"
   }
 }

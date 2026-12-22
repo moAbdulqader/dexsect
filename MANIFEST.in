@@ -1,0 +1,5 @@
+exclude AGENTS.md
+exclude googledf75e8a5a40f2559.html
+prune dexsect_runs
+prune dist
+global-exclude __pycache__ *.py[cod]

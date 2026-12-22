@@ -4,6 +4,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from dexsect import __version__
 from dexsect.core.config import RunConfig
 from dexsect.core.context import ArtifactUnit, PipelineContext, WorkspaceState
 from dexsect.core.runner import CommandRunner
@@ -72,12 +73,12 @@ class TestBatch2PhasesFixes(unittest.TestCase):
             ws.save()
 
             cfg_no_all = RunConfig(target_path=root, output_dir=root, all_so=False, quiet=True)
-            ctx = PipelineContext(cfg_no_all, ws, TerminalDashboard("4.1.0", quiet=True))
+            ctx = PipelineContext(cfg_no_all, ws, TerminalDashboard(__version__, quiet=True))
             res = NativePhase().run(ctx, CommandRunner(), "1/1")
             self.assertEqual(res.processed, 0)
 
             cfg_all = RunConfig(target_path=root, output_dir=root, all_so=True, quiet=True)
-            ctx2 = PipelineContext(cfg_all, ws, TerminalDashboard("4.1.0", quiet=True))
+            ctx2 = PipelineContext(cfg_all, ws, TerminalDashboard(__version__, quiet=True))
             res2 = NativePhase().run(ctx2, CommandRunner(), "1/1")
             self.assertEqual(res2.processed, 1)
 

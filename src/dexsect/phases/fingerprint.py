@@ -42,6 +42,14 @@ PACKER_SO_SIGS = {
     "libkwscmm": "KiwiSec",
 }
 
+STRICT_PACKER_PREFIXES = {"libexec", "libtup"}
+
+
+def _matches_packer_sig(so_low: str, psig: str) -> bool:
+    if psig in STRICT_PACKER_PREFIXES:
+        return so_low == f"{psig}.so" or so_low.startswith((f"{psig}.", f"{psig}_", f"{psig}main"))
+    return psig in so_low
+
 
 def inspect_hermes_bytes(hdr: bytes) -> Dict[str, Any]:
     if len(hdr) >= 12 and hdr[:8] == HERMES_MAGIC:
@@ -60,6 +68,8 @@ def inspect_unity_meta_bytes(hdr: bytes) -> Dict[str, Any]:
 
 def _is_elf_file(path: Path) -> bool:
     try:
+        if path.is_symlink():
+            return False
         with path.open("rb") as f:
             return f.read(4) == b"\x7fELF"
     except OSError:
@@ -78,7 +88,7 @@ def _classify_so_name(
     custom_so: List[str],
 ) -> None:
     for psig, plabel in PACKER_SO_SIGS.items():
-        if psig in so_low:
+        if _matches_packer_sig(so_low, psig):
             packers.add(f"{plabel} ({rel_so})")
     if so_low in ("libflutter.so", "libapp.so"):
         frameworks.add("Flutter")
@@ -130,11 +140,11 @@ def fingerprint_unit(unit: ArtifactUnit) -> None:
     web_dirs: List[str] = []
     has_kotlin = False
 
-    if dec and dec.is_dir():
+    if dec and not dec.is_symlink() and dec.is_dir():
         has_kotlin = (dec / "kotlin").is_dir() or (dec / "smali" / "kotlin").is_dir()
 
         lib_dir = dec / "lib"
-        if lib_dir.is_dir():
+        if not lib_dir.is_symlink() and lib_dir.is_dir():
             for abi_ent in sorted(os.scandir(lib_dir), key=lambda e: e.name):
                 if not abi_ent.is_dir(follow_symlinks=False):
                     continue
@@ -149,13 +159,28 @@ def fingerprint_unit(unit: ArtifactUnit) -> None:
                         frameworks, packers, flutter_libs, il2cpp_libs, fw_so, custom_so,
                     )
 
-        # Always walk decoded tree outside lib/ (assets/, jniLibs/, unknown/) even if lib/ is absent
-        for root, _dirs, files in os.walk(dec):
+        # Walk decoded tree outside lib/ (including assets/, jniLibs/, unknown/, res/raw/)
+        for root, dirs, files in os.walk(dec):
             rel_root = Path(root).relative_to(dec).as_posix()
-            if rel_root.startswith(("smali", "res", "META-INF", "lib")):
+            if rel_root == ".":
+                dirs[:] = [
+                    d for d in sorted(dirs)
+                    if not d.startswith(("smali", "META-INF")) and d != "lib"
+                    and not (dec / d).is_symlink()
+                ]
+            elif rel_root == "res":
+                dirs[:] = [
+                    d for d in sorted(dirs)
+                    if (d == "raw" or d.startswith("raw-")) and not (Path(root) / d).is_symlink()
+                ]
                 continue
+            else:
+                dirs[:] = [d for d in sorted(dirs) if not (Path(root) / d).is_symlink()]
+
             for fn in sorted(files):
                 fpath = Path(root) / fn
+                if fpath.is_symlink():
+                    continue
                 try:
                     fsz = fpath.stat().st_size
                 except OSError:
@@ -169,7 +194,7 @@ def fingerprint_unit(unit: ArtifactUnit) -> None:
                     )
 
         assets_dir = dec / "assets"
-        if assets_dir.is_dir():
+        if not assets_dir.is_symlink() and assets_dir.is_dir():
             if (assets_dir / "flutter_assets").is_dir():
                 frameworks.add("Flutter")
                 flutter_assets_dir = str(assets_dir / "flutter_assets")
@@ -185,9 +210,12 @@ def fingerprint_unit(unit: ArtifactUnit) -> None:
             if (assets_dir / "bin" / "Data").is_dir():
                 frameworks.add("Unity")
 
-            for root, _dirs, files in os.walk(assets_dir):
-                for fn in files:
+            for root, dirs, files in os.walk(assets_dir):
+                dirs[:] = [d for d in sorted(dirs) if not (Path(root) / d).is_symlink()]
+                for fn in sorted(files):
                     fpath = Path(root) / fn
+                    if fpath.is_symlink():
+                        continue
                     low = fn.lower()
                     rel = fpath.relative_to(dec).as_posix()
                     if low == "index.android.bundle" or fpath.suffix.lower() in (".bundle", ".hbc"):
@@ -212,16 +240,16 @@ def fingerprint_unit(unit: ArtifactUnit) -> None:
                         unity_dlls.append(str(fpath))
 
         for asm_root in (dec / "assemblies", dec / "unknown" / "assemblies"):
-            if asm_root.is_dir():
+            if not asm_root.is_symlink() and asm_root.is_dir():
                 frameworks.add("Xamarin/.NET")
-                for fn in asm_root.iterdir():
-                    if fn.is_file():
+                for fn in sorted(asm_root.iterdir()):
+                    if not fn.is_symlink() and fn.is_file():
                         if fn.suffix.lower() == ".dll":
                             xamarin_dlls.append(str(fn))
                         elif fn.name.lower() in ("assemblies.blob", "assemblies.manifest"):
                             xamarin_blobs.append(str(fn))
 
-    elif src and src.is_file() and zipfile.is_zipfile(src):
+    elif src and not src.is_symlink() and src.is_file() and zipfile.is_zipfile(src):
         with zipfile.ZipFile(src, "r") as zf:
             names_list = zf.namelist()
             names_low = {n.lower() for n in names_list}
@@ -236,12 +264,12 @@ def fingerprint_unit(unit: ArtifactUnit) -> None:
                 low = nm.lower()
                 if nm.startswith("kotlin/"):
                     has_kotlin = True
-                elif low.endswith(".so") and not low.startswith(("res/", "meta-inf/")):
+                elif low.endswith(".so") and (not low.startswith(("res/", "meta-inf/")) or low.startswith(("res/raw/", "res/raw-"))):
                     parts = nm.split("/")
                     if nm.startswith("lib/") and len(parts) >= 3:
                         abis.add(parts[1])
                     _classify_so_name(
-                        parts[-1].lower(), nm, nm,
+                        parts[-1].lower(), nm, f"zip://{nm}" if not (dec and dec.is_dir()) else nm,
                         frameworks, packers, flutter_libs, il2cpp_libs, fw_so, custom_so,
                     )
                 elif low.startswith("assets/flutter_assets/"):
@@ -323,7 +351,7 @@ class FingerprintPhase(BasePhase):
         ui = ctx.ui
         units = state.get_units()
 
-        ui.begin_phase(phase_idx, "FINGERPRINT", "Python-Static-Detector", metric_label="Libs")
+        ui.begin_phase(phase_idx, "FINGERPRINT", "Python-Static-Detector", metric_label="Libs", stage_key="fingerprint")
         ui.update_stats(total=len(units))
         ui.push_event("INFO", f"Fingerprinting {len(units)} unit(s)")
         ui.render()

@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from dexsect import __version__
 from dexsect.core.config import RunConfig
 from dexsect.core.context import ArtifactUnit, PipelineContext, WorkspaceState
 from dexsect.core.ui import TerminalDashboard
@@ -117,7 +118,7 @@ class TestBatch3InspectorsAndStorage(unittest.TestCase):
             from dexsect.inspectors.custom_rules_inspector import resolve_rule_tokens
             rules_list = resolve_rule_tokens(["builtin", str(rule_file)])
 
-            ctx = PipelineContext(RunConfig(target_path=root, output_dir=root, quiet=True), ws, TerminalDashboard("4.1.0", quiet=True))
+            ctx = PipelineContext(RunConfig(target_path=root, output_dir=root, quiet=True), ws, TerminalDashboard(__version__, quiet=True))
             res1 = InspectPlugin().execute(ctx, profile="standard", rule_paths=rules_list, deterministic=True)
 
             # Mutating rule content changes analysis_hash even when rule count is unchanged

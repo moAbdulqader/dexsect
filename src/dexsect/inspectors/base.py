@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
 from ..core.context import ArtifactUnit, PipelineContext
-from ..storage.findings_db import FindingsDB
+from ..storage.findings_db import FindingItem, FindingsDB
 
 
 @dataclass
@@ -31,6 +31,34 @@ def _matches_any(filters: Set[str], tokens: Set[str]) -> bool:
     return False
 
 
+def _token_covered_by_filters(tok: str, filters: Set[str]) -> bool:
+    if tok in filters:
+        return True
+    for flt in filters:
+        if flt.endswith("*") and tok.startswith(flt[:-1]):
+            return True
+    return False
+
+
+def finding_matches_filters(
+    item: FindingItem,
+    inspector_name: str,
+    only_filters: Set[str],
+    skip_filters: Set[str],
+) -> bool:
+    cid_low = item.catalog_id.lower()
+    dom_low = item.domain.lower()
+    ins_low = inspector_name.lower()
+    pref_low = cid_low.split("-", 1)[0] if "-" in cid_low else cid_low
+    item_tokens = {ins_low, cid_low, dom_low, pref_low}
+
+    if skip_filters and _matches_any(skip_filters, item_tokens):
+        return False
+    if only_filters:
+        return _matches_any(only_filters, item_tokens)
+    return True
+
+
 class BaseInspector(ABC):
     name: str = "base_inspector"
     description: str = ""
@@ -45,8 +73,13 @@ class BaseInspector(ABC):
         prefixes = {cid.split("-")[0].lower() for cid in self.catalog_ids if "-" in cid}
         tokens.update(prefixes)
 
-        if skip_filters and _matches_any(skip_filters, tokens):
-            return False
+        if skip_filters:
+            if _token_covered_by_filters(self.name.lower(), skip_filters):
+                return False
+            if self.domains and all(_token_covered_by_filters(d.lower(), skip_filters) for d in self.domains):
+                return False
+            if self.catalog_ids and all(_token_covered_by_filters(cid.lower(), skip_filters) for cid in self.catalog_ids):
+                return False
         if only_filters:
             return _matches_any(only_filters, tokens)
         return True

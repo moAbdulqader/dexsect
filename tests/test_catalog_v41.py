@@ -5,6 +5,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from dexsect import __version__
 from dexsect.cli import main as cli_main
 from dexsect.core.config import RunConfig
 from dexsect.core.context import ArtifactUnit, PipelineContext, WorkspaceState
@@ -103,7 +104,7 @@ class TestV41FeaturesAndCoverage(unittest.TestCase):
             st = WorkspaceState(root=ws_dir)
             st.load()
             cfg = RunConfig(target_path=ws_dir, output_dir=ws_dir, quiet=True)
-            ctx = PipelineContext(cfg, st, TerminalDashboard("4.1.0", quiet=True))
+            ctx = PipelineContext(cfg, st, TerminalDashboard(__version__, quiet=True))
 
             from dexsect.inspectors.custom_rules_inspector import resolve_rule_tokens
             builtin_rules = resolve_rule_tokens(["builtin"])

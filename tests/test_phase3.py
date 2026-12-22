@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from dexsect import __version__
 from dexsect.core.config import RunConfig
 from dexsect.core.context import ArtifactUnit, PipelineContext, WorkspaceState
 from dexsect.core.ui import TerminalDashboard
@@ -69,7 +70,7 @@ class TestPhase3Features(unittest.TestCase):
             for ws_p in (ws1, ws2):
                 st = WorkspaceState(root=ws_p)
                 st.load()
-                ctx = PipelineContext(RunConfig(target_path=ws_p, output_dir=ws_p, quiet=True), st, TerminalDashboard("3.1.0", quiet=True))
+                ctx = PipelineContext(RunConfig(target_path=ws_p, output_dir=ws_p, quiet=True), st, TerminalDashboard(__version__, quiet=True))
                 InspectPlugin().execute(ctx, profile="standard", rule_paths=[rules_file])
 
             # 1. Verify Custom Rule hit in v2

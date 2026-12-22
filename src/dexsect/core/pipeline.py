@@ -1,3 +1,4 @@
+import sys
 import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -19,6 +20,26 @@ from .ui import TerminalDashboard
 UNPACK_PHASE_ORDER = ["decode", "decompile", "fingerprint", "frameworks", "native", "map"]
 
 
+def _load_entrypoint_plugins(reg: PluginRegistry) -> None:
+    try:
+        from importlib.metadata import entry_points
+        eps = entry_points()
+        for grp, is_phase in (("dexsect.phases", True), ("dexsect.plugins", False)):
+            matched = eps.select(group=grp) if hasattr(eps, "select") else eps.get(grp, [])
+            for ep in matched:
+                try:
+                    loaded = ep.load()
+                    if is_phase:
+                        reg.register_phase(ep.name, loaded)
+                    else:
+                        reg.register_extension(ep.name, loaded)
+                except Exception as exc:
+                    print(f"[WARN] Failed to load plugin entry point '{ep.name}' ({grp}): {exc}", file=sys.stderr)
+                    continue
+    except Exception:
+        pass
+
+
 def build_default_registry() -> PluginRegistry:
     reg = PluginRegistry()
     reg.register_phase("decode", DecodePhase)
@@ -27,7 +48,16 @@ def build_default_registry() -> PluginRegistry:
     reg.register_phase("frameworks", FrameworksPhase)
     reg.register_phase("native", NativePhase)
     reg.register_phase("map", MapPhase)
+    _load_entrypoint_plugins(reg)
     return reg
+
+
+def _has_real_file(target: Path, ext: str) -> bool:
+    want = ext.lower()
+    for p in target.rglob("*"):
+        if not p.is_symlink() and p.is_file() and p.suffix.lower() == want:
+            return True
+    return False
 
 
 def detect_default_phases(target: Path, state: WorkspaceState) -> List[str]:
@@ -38,15 +68,23 @@ def detect_default_phases(target: Path, state: WorkspaceState) -> List[str]:
 
     if target.is_dir():
         is_apk_root = any(
-            (target / m).exists() for m in ("AndroidManifest.xml", "apktool.yml", "smali", "lib", "assets")
+            (target / m).exists() for m in ("AndroidManifest.xml", "apktool.yml", "lib", "assets")
         )
+        if not is_apk_root:
+            try:
+                is_apk_root = any(
+                    p.is_dir() and not p.is_symlink() and p.name.startswith("smali")
+                    for p in target.iterdir()
+                )
+            except OSError:
+                is_apk_root = False
         if is_apk_root:
             return ["fingerprint", "frameworks", "native", "map"]
-        if any(target.rglob("*.apk")):
+        if _has_real_file(target, ".apk"):
             return ["decode", "decompile", "fingerprint", "frameworks", "native", "map"]
-        if any(target.rglob("*.dex")):
+        if _has_real_file(target, ".dex"):
             return ["decompile", "map"]
-        if any(target.rglob("*.so")):
+        if _has_real_file(target, ".so"):
             return ["native", "map"]
         return ["frameworks", "map"]
 
@@ -94,17 +132,24 @@ class PipelineEngine:
         if not state.data.get("target_input"):
             state.data["target_input"] = str(cfg.target_path)
 
+        ui = shared_ui or TerminalDashboard(version=__version__, quiet=cfg.quiet, no_color=cfg.no_color)
+
         if cfg.target_path.is_dir() and (cfg.target_path / "workspace.json").is_file() and "decode" in phase_names:
             orig_raw = state.data.get("target_input", "")
             if orig_raw:
                 orig_p = Path(str(orig_raw)).expanduser()
-                if orig_p.is_file():
+                if orig_p.is_file() or orig_p.is_dir():
                     cfg.target_path = orig_p
+                else:
+                    msg = f"Original target_input not found on disk for resume: {orig_p}"
+                    state.record_error("pipeline", str(orig_p), msg)
+                    ui.push_event("ERR", msg)
+                    state.save()
+                    return 1, state, {}
 
         if "decode" not in phase_names:
             bootstrap_external_target(state, cfg.target_path)
 
-        ui = shared_ui or TerminalDashboard(version=__version__, quiet=cfg.quiet, no_color=cfg.no_color)
         ui.set_pipeline_stages(list(phase_names) + list(extra_stages or []))
         ui.set_meta(
             input=cfg.target_path.name,
@@ -144,10 +189,12 @@ class PipelineEngine:
                 if res.status == "INTERRUPTED":
                     exit_code = 130
                     break
-                if res.status == "FAILED" and pname == "decode":
+                if res.status == "FAILED":
                     exit_code = 1
-                    break
+                    if pname == "decode":
+                        break
         finally:
+            runner.restore_signal_handlers()
             state.save()
             if owns_ui:
                 ui.stop()

@@ -3,20 +3,25 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from ..core.context import ArtifactUnit, PipelineContext
 from ..core.platform_utils import get_config_dir
+from ..core.utils import collect_java_roots as _collect_java_roots
 from ..storage.findings_db import FindingItem, FindingsDB
 from .base import BaseInspector, InspectorResult
 from .text_scanner import classify_code_scope
 
 
-TEXT_EXTS = {".java", ".kt", ".smali", ".xml", ".json", ".js", ".mjs", ".html", ".htm", ".properties", ".yml", ".yaml", ".txt", ".env"}
+TEXT_EXTS = {
+    ".java", ".kt", ".smali", ".xml", ".json", ".js", ".mjs", ".cjs",
+    ".ts", ".tsx", ".jsx", ".cs", ".dart", ".asm",
+    ".html", ".htm", ".properties", ".yml", ".yaml", ".txt", ".env",
+}
 MAX_RULE_FILE_BYTES = 15 * 1024 * 1024
 
 
-def resolve_rule_tokens(raw_tokens: List[str]) -> List[Path]:
+def resolve_rule_tokens(raw_tokens: List[str], missing_out: Optional[List[str]] = None) -> List[Path]:
     builtin_dir = Path(__file__).resolve().parent.parent / "rules"
     resolved: List[Path] = []
     for tok in raw_tokens:
@@ -33,8 +38,14 @@ def resolve_rule_tokens(raw_tokens: List[str]) -> List[Path]:
             cand = builtin_dir / name
             if cand.is_file():
                 resolved.append(cand)
+            elif missing_out is not None:
+                missing_out.append(t)
         else:
-            resolved.append(Path(t).expanduser().resolve())
+            cand = Path(t).expanduser().resolve()
+            if cand.exists():
+                resolved.append(cand)
+            elif missing_out is not None:
+                missing_out.append(t)
     return resolved
 
 
@@ -58,22 +69,37 @@ def collect_rule_pack_files(extra_paths: List[Path]) -> List[Path]:
     return deduped
 
 
-def load_rule_packs(extra_paths: List[Path]) -> List[Dict[str, Any]]:
+def load_rule_packs(
+    extra_paths: List[Path],
+    errors_out: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
     compiled_rules: List[Dict[str, Any]] = []
     for rf in collect_rule_pack_files(extra_paths):
         try:
             data = json.loads(rf.read_text(encoding="utf-8", errors="replace"))
-        except Exception:
+        except Exception as exc:
+            if errors_out is not None:
+                errors_out.append(f"Failed to parse rule pack '{rf}': {exc}")
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("rules", []), list):
+            if errors_out is not None:
+                errors_out.append(f"Invalid rule pack structure in '{rf}'")
             continue
         pack_name = data.get("pack_name", rf.stem)
         for raw_r in data.get("rules", []):
+            if not isinstance(raw_r, dict):
+                continue
             pat_str = raw_r.get("regex", "")
             if not pat_str:
                 continue
             flags = re.IGNORECASE if raw_r.get("case_insensitive") else 0
             try:
                 rx = re.compile(pat_str, flags)
-            except re.error:
+            except re.error as exc:
+                if errors_out is not None:
+                    errors_out.append(
+                        f"Invalid regex in rule '{raw_r.get('id', 'CUSTOM')}' ({rf.name}): {exc}"
+                    )
                 continue
             compiled_rules.append({
                 "id": str(raw_r.get("id", "CUSTOM-001")),
@@ -94,8 +120,13 @@ class CustomRulesInspector(BaseInspector):
     catalog_ids = ["CUSTOM-*"]
     owned_layers = ["java", "smali", "resources", "assets", "framework", "native"]
 
-    def __init__(self, rule_paths: Optional[List[Path]] = None) -> None:
+    def __init__(
+        self,
+        rule_paths: Optional[List[Path]] = None,
+        preloaded_rules: Optional[List[Dict[str, Any]]] = None,
+    ) -> None:
         self.rule_paths = rule_paths or []
+        self.preloaded_rules = preloaded_rules
 
     def run(
         self,
@@ -105,7 +136,14 @@ class CustomRulesInspector(BaseInspector):
         profile: str,
     ) -> InspectorResult:
         t0 = time.time()
-        rules = load_rule_packs(self.rule_paths)
+        load_errors: List[str] = []
+        if self.preloaded_rules is not None:
+            rules = self.preloaded_rules
+        else:
+            rules = load_rule_packs(self.rule_paths, errors_out=load_errors)
+            for err_msg in load_errors:
+                ctx.state.record_error("inspect", self.name, err_msg)
+                ctx.ui.push_event("WARN", err_msg)
         if not rules:
             return InspectorResult(name=self.name, status="SKIPPED", duration_sec=0.0, findings_count=0)
 
@@ -121,20 +159,21 @@ class CustomRulesInspector(BaseInspector):
             nat_dir = Path(unit.native_dir) if unit.native_dir else None
             app_pkg = app_pkgs.get(unit.unit_id, "")
 
-            roots = []
-            if java_dir and java_dir.is_dir():
-                src_sub = java_dir / "sources"
-                roots.append(("java", src_sub if src_sub.is_dir() else java_dir))
-            if dec and dec.is_dir():
+            roots: List[Tuple[str, Path]] = []
+            if java_dir:
+                for jroot in _collect_java_roots(java_dir):
+                    roots.append(("java", jroot))
+            if dec and dec.is_dir() and not dec.is_symlink():
                 for sub, lyr in (("res", "resources"), ("assets", "assets"), ("unknown", "assets")):
-                    if (dec / sub).is_dir():
-                        roots.append((lyr, dec / sub))
+                    cand = dec / sub
+                    if cand.is_dir() and not cand.is_symlink():
+                        roots.append((lyr, cand))
                 for sdir in sorted(dec.iterdir()):
-                    if sdir.is_dir() and sdir.name.startswith("smali"):
+                    if not sdir.is_symlink() and sdir.is_dir() and sdir.name.startswith("smali"):
                         roots.append(("smali", sdir))
-            if fw_dir and fw_dir.is_dir():
+            if fw_dir and fw_dir.is_dir() and not fw_dir.is_symlink():
                 roots.append(("framework", fw_dir))
-            if nat_dir and nat_dir.is_dir():
+            if nat_dir and nat_dir.is_dir() and not nat_dir.is_symlink():
                 roots.append(("native", nat_dir))
 
             for layer, root_p in roots:
@@ -143,10 +182,16 @@ class CustomRulesInspector(BaseInspector):
                     continue
                 for root, dirs, files in os.walk(root_p):
                     if layer == "java":
-                        dirs[:] = [d for d in dirs if not d.startswith("sources.partial_")]
-                    for fn in files:
+                        dirs[:] = [
+                            d for d in sorted(dirs)
+                            if not d.startswith("sources.partial_") and d != "embedded_dex"
+                            and not (Path(root) / d).is_symlink()
+                        ]
+                    else:
+                        dirs[:] = [d for d in sorted(dirs) if not (Path(root) / d).is_symlink()]
+                    for fn in sorted(files):
                         fp = Path(root) / fn
-                        if fp.suffix.lower() not in TEXT_EXTS:
+                        if fp.is_symlink() or fp.suffix.lower() not in TEXT_EXTS:
                             continue
                         try:
                             if fp.stat().st_size > MAX_RULE_FILE_BYTES:
@@ -157,14 +202,7 @@ class CustomRulesInspector(BaseInspector):
 
                         cls_name = ""
                         scope = "app"
-                        if layer == "java" and java_dir:
-                            base_j = (java_dir / "sources") if (java_dir / "sources").is_dir() else java_dir
-                            try:
-                                cls_name = fp.relative_to(base_j).with_suffix("").as_posix().replace("/", ".")
-                                scope = classify_code_scope(cls_name, app_pkg)
-                            except ValueError:
-                                pass
-                        elif layer == "smali":
+                        if layer in ("java", "smali"):
                             try:
                                 cls_name = fp.relative_to(root_p).with_suffix("").as_posix().replace("/", ".")
                                 scope = classify_code_scope(cls_name, app_pkg)
@@ -197,5 +235,5 @@ class CustomRulesInspector(BaseInspector):
             status="COMPLETED",
             duration_sec=round(time.time() - t0, 3),
             findings_count=inserted,
-            summary={"rules_loaded": len(rules)},
+            summary={"rules_loaded": len(rules), "rule_errors": len(load_errors)},
         )

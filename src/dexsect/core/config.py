@@ -1,15 +1,31 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .platform_utils import detect_os_family, get_config_dir
+from .utils import normalize_java_xmx
 
 
 USER_CONFIG_PATH = get_config_dir() / "config.json"
+APKTOOL_VER_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
+
+
+def get_user_config_path() -> Path:
+    return get_config_dir() / "config.json"
+
+
+def parse_apktool_version(version_str: str) -> Optional[Tuple[int, int, int]]:
+    if not version_str:
+        return None
+    m = APKTOOL_VER_RE.search(version_str)
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
 
 
 @dataclass
@@ -20,6 +36,7 @@ class ToolInfo:
     version: str = ""
     required_for: str = ""
     install_hint: str = ""
+    version_tuple: Optional[Tuple[int, int, int]] = None
 
 
 @dataclass
@@ -43,15 +60,19 @@ class RunConfig:
     tools: Dict[str, ToolInfo] = field(default_factory=dict)
     user_prefs: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        self.java_xmx = normalize_java_xmx(self.java_xmx)
+
     def is_skipped(self, item: str) -> bool:
         return item.lower() in self.skip_items
 
 
 def load_user_config() -> Dict[str, Any]:
-    if not USER_CONFIG_PATH.is_file():
+    cfg_p = get_user_config_path()
+    if not cfg_p.is_file():
         return {}
     try:
-        data = json.loads(USER_CONFIG_PATH.read_text(encoding="utf-8", errors="replace"))
+        data = json.loads(cfg_p.read_text(encoding="utf-8", errors="replace"))
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}
@@ -96,7 +117,7 @@ def discover_tools(user_prefs: Optional[Dict[str, Any]] = None) -> Dict[str, Too
 
     specs = [
         ("java", ["java", "-version"], "decode, decompile", {
-            "termux": "pkg install openjdk-17",
+            "termux": "pkg install openjdk-21",
             "linux": "sudo apt install openjdk-17-jre",
             "macos": "brew install openjdk@17",
             "windows": "winget install EclipseAdoptium.Temurin.17.JDK",
@@ -148,19 +169,32 @@ def discover_tools(user_prefs: Optional[Dict[str, Any]] = None) -> Dict[str, Too
                 if name in ("java", "apktool", "jadx", "js-beautify", "readelf")
                 else "Installed"
             )
-            found_map[name] = ToolInfo(name=name, found=True, path=bin_path, version=ver, required_for=req, install_hint=hint)
+            vt = parse_apktool_version(ver) if name == "apktool" else None
+            found_map[name] = ToolInfo(
+                name=name, found=True, path=bin_path, version=ver,
+                required_for=req, install_hint=hint, version_tuple=vt,
+            )
         else:
             found_map[name] = ToolInfo(name=name, found=False, required_for=req, install_hint=hint)
 
     blutter_env = custom_paths.get("blutter") or os.environ.get("BLUTTER_PATH")
-    blutter_path = shutil.which("blutter")
+    blutter_path: Optional[str] = None
+    if blutter_env:
+        b_cand = Path(str(blutter_env)).expanduser()
+        if b_cand.is_file():
+            blutter_path = str(b_cand.resolve())
+        elif b_cand.is_dir() and (b_cand / "blutter.py").is_file():
+            blutter_path = str((b_cand / "blutter.py").resolve())
+        else:
+            blutter_path = shutil.which(str(blutter_env))
+    if not blutter_path:
+        blutter_path = shutil.which("blutter")
     if not blutter_path:
         for cand in (
-            Path(blutter_env).expanduser() if blutter_env else None,
             Path.home() / "blutter" / "blutter.py",
             Path.home() / "tools" / "blutter" / "blutter.py",
         ):
-            if cand and cand.is_file():
+            if cand.is_file():
                 blutter_path = str(cand)
                 break
     found_map["blutter"] = ToolInfo(

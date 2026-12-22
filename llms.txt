@@ -1,35 +1,20 @@
 # DexSect
 
-> Cross-Platform Android Unpacking, Catalog-Driven Static Inspection & Reporting Toolkit (v4.2.0) with zero mandatory Python dependencies.
+> Cross-Platform Android Unpacking, Catalog-Driven Static Inspection & Reporting Toolkit (v4.3.0) with zero mandatory Python dependencies (~191 KB wheel baseline).
 
-DexSect (Dex + Dissect) is an open-source static reverse-engineering and binary inspection CLI tool for security researchers, malware analysts, and Android engineers. It runs natively on Linux, macOS, Windows, and Termux (Android ARM64) using only the Python 3.10+ standard library, with optional integration for external tools such as `apktool`, `jadx`, `hermes-dec`, `blutter`, `Il2CppDumper`, and `ilspycmd`.
+DexSect (Dex + Dissect) is an open-source, local-first static reverse-engineering CLI and pure-Python binary parser library for security researchers, malware analysts, DFIR teams, and Android engineers. It runs natively on Linux, macOS, Windows, and Termux (Android ARM64) using only the Python 3.10+ standard library, with optional integration for external tools (`apktool`, `jadx`, `hermes-dec`, `blutter`, `Il2CppDumper`, `ilspycmd`).
 
 ## Key Capabilities
 
-- **Multi-Format Unpacking:** Handles `.apk`, split app bundles (`.xapk`, `.apks`, `.apkm`), nested/embedded APKs, unpacked folders, and standalone `.dex`, `.so`, `.bundle`, or binary `AndroidManifest.xml` files.
-- **Resilient Binary Parsers:** Includes a pure-Python Binary AXML decoder (with ResourceMap & BOM support), v1/v2/v3/v3.1 ASN.1 DER X.509 certificate parser, ELF32/64 parser with `PT_DYNAMIC` + `DT_GNU_HASH` fallback for stripped and partial-stripped `.so` binaries, JNI `Java_*` demangler (including `_0xxxx` Unicode), `.js.map` SourceMap reconstructor, and automatic Smali fallback when JADX fails or hits OOM.
-- **Cross-Platform Framework Support:** Inspects Native Java/Kotlin, Flutter (`libapp.so`), React Native (Plain JS & Hermes bytecode), Unity (`IL2CPP` & `Mono`), Cordova/Ionic/Capacitor, and Xamarin.
-- **153-Item Extraction Catalog:** Evidence-only static inspection across 18 domains indexed into an SQLite + FTS5 workspace database (`findings.db`) with full file/line provenance, scope isolation (`app`, `third_party`, `boilerplate`), confidence scoring (`high`, `medium`, `low`), and deterministic `SHA-256` reproducibility (`--deterministic`).
-- **Investigation & DevSecOps:** Cross-layer correlation (`dexsect trace`), version-to-version diffing (`dexsect diff`), bundled and custom regex rule packs (`--rules builtin`), portable workspace archiving (`dexsect pack`), interactive HTML5 dashboards & Markdown reports with full parity across 10 languages (including RTL Arabic), and OASIS SARIF 2.1.0 export (`--format sarif`).
-
-## Installation
-
-- PyPI: `pip install dexsect`
-- Source: `git clone https://github.com/moAbdulqader/dexsect.git && cd dexsect && pip install --no-build-isolation -e .`
-
-## Core CLI Commands
-
-- `dexsect app.apk --inspect --report` — Run full unpack, 153-item catalog inspection, and report generation.
-- `dexsect trace 01 MainActivity` — Correlate a class, URL, permission, or JNI symbol across Manifest, Java/Smali, and Native layers.
-- `dexsect diff 01 02 --format html` — Compare permissions, components, domains, native libraries, and security indicators between two versions.
-- `dexsect query 01 --id ACT-005 --scope app` — Query indexed findings from SQLite and export to JSON, CSV, Markdown, or table formats.
-- `dexsect search 01 "https://.*api" --regex` — Search findings or deep string tables.
-- `dexsect decode AndroidManifest.xml` — Convert binary AXML to readable UTF-8 XML using pure Python.
-- `dexsect native libnative.so` — Inspect ELF metadata, hardening flags (`NX`, `RELRO`, `PIE`, `Stripped`), and JNI exports.
+- **One-Command Default Pipeline:** `dexsect app.apk` unpacks, inspects against the 153-item catalog with bundled rules, and outputs HTML/MD/JSON/SARIF reports (opt out via `--unpack-only`, `--no-report`, `--no-rules`, or `--only`).
+- **Pure-Python Binary Parsers (`dexsect.parsers`):** `axml.py` (Binary AXML with ResourceMap & BOM), `bundle.py` (`.apk/.xapk/.apks/.apkm` with Zip-Slip & Zip-Bomb guards), `elf.py` (ELF32/64 with `PT_DYNAMIC` + `DT_GNU_HASH`, Full/Partial RELRO, Stack Canary & JNI demangling), and `cert.py` (ASN.1 DER X.509 & APK Sig v2/v3/v3.1).
+- **153-Item Extraction Catalog & FindingsDB v2:** 10 registered inspectors covering 148 local static specs (+ 5 future optional `EXT-001..005` specs) in SQLite (`PRAGMA user_version = 2`) with zero-false-negative substring `LIKE` search by default (+ explicit `--fts` / `use_fts=True` FTS5 prefix search & migration rebuild), `coverage_events` (**Coverage Ledger**), scope isolation (`app`, `third_party`, `boilerplate`), confidence scoring (`high`, `medium`, `low`), and path-independent `--deterministic` `output_hash` / `analysis_hash`.
+- **Investigation, Workspace Lifecycle & DevSecOps:** `trace`, `diff`, `--rules builtin`, `pack` (with `checksums.sha256`), `verify-pack`, `rm`, `gc`, 10-language interactive HTML5 dashboards (including RTL Arabic), and SARIF 2.1.0 (`partialFingerprints` + `CWE` tags).
 
 ## Links
 
 - GitHub Repository: https://github.com/moAbdulqader/dexsect
 - PyPI Package: https://pypi.org/project/dexsect/
-- Extraction Catalog Specification: https://github.com/moAbdulqader/dexsect/blob/main/docs/EXTRACTION_CATALOG.md
-- Developer & Plugin API: https://github.com/moAbdulqader/dexsect/blob/main/docs/API.md
+- Extraction Catalog: https://github.com/moAbdulqader/dexsect/blob/main/docs/EXTRACTION_CATALOG.md
+- Developer & Parser API: https://github.com/moAbdulqader/dexsect/blob/main/docs/API.md
+- Strategic Roadmap: https://github.com/moAbdulqader/dexsect/blob/main/docs/ROADMAP.md

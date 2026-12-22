@@ -6,13 +6,14 @@ import zipfile
 from collections import Counter, deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Deque, Dict, List, Set, Tuple
+from typing import Deque, Dict, List, Optional, Set, Tuple
 
+from ..core.config import parse_apktool_version
 from ..core.context import ArtifactUnit, PipelineContext
 from ..core.runner import CommandRunner
-from ..core.utils import compute_sha256, count_tree, safe_slug
+from ..core.utils import compute_sha256, count_tree, safe_read_zip_bytes, safe_slug
 from ..parsers.axml import decode_axml_bytes
-from ..parsers.bundle import extract_apk_units
+from ..parsers.bundle import MAX_PEEK_MANIFEST_BYTES, extract_apk_units
 from .base import BasePhase, PhaseResult
 
 
@@ -32,6 +33,41 @@ def _embedded_rel_path(parent_rel: str, slug: str, hash8: str) -> str:
     if clean_parent.startswith("03_Embedded_APKs/"):
         clean_parent = clean_parent[len("03_Embedded_APKs/"):]
     return f"03_Embedded_APKs/{clean_parent}/{slug}_{hash8}"
+
+
+def build_apktool_decode_cmd(
+    apktool_path: str,
+    apk_path: Path,
+    decode_dir: Path,
+    jobs: int,
+    apktool_ver: Optional[Tuple[int, int, int]],
+    skip_smali: bool = False,
+    skip_res: bool = False,
+    skip_dbg: bool = False,
+    use_all_src: Optional[bool] = None,
+    use_jobs: Optional[bool] = None,
+) -> List[str]:
+    if use_jobs is None:
+        use_jobs = (apktool_ver is None) or (apktool_ver >= (2, 10, 0))
+    if use_all_src is None:
+        use_all_src = (not skip_smali) and (apktool_ver is not None) and (apktool_ver >= (3, 0, 0))
+
+    cmd = [apktool_path, "d"]
+    if not skip_res:
+        cmd.append("--keep-broken-res")
+    else:
+        cmd.append("--no-res")
+    cmd.extend(["--match-original", "--verbose"])
+    if use_jobs:
+        cmd.extend(["--jobs", str(jobs)])
+    if skip_smali:
+        cmd.append("--no-src")
+    elif use_all_src:
+        cmd.append("--all-src")
+    if skip_dbg:
+        cmd.append("--no-debug-info")
+    cmd.extend(["-o", str(decode_dir), str(apk_path)])
+    return cmd
 
 
 class DecodePhase(BasePhase):
@@ -160,7 +196,9 @@ class DecodePhase(BasePhase):
             state.record_error(self.name, str(cfg.target_path), msg)
             return PhaseResult(name=self.name, status="FAILED", duration_sec=time.time() - t0, failed=1)
 
-        ui.begin_phase(phase_idx, "DECODE (APKTOOL)", apktool.version or "apktool", metric_label="Files")
+        apktool_ver = apktool.version_tuple or parse_apktool_version(apktool.version)
+
+        ui.begin_phase(phase_idx, "DECODE (APKTOOL)", apktool.version or "apktool", metric_label="Files", stage_key="decode")
         state.log(self.name, f"Started decode phase on {cfg.target_path}")
 
         out = state.root
@@ -325,28 +363,20 @@ class DecodePhase(BasePhase):
 
             if job.decode_dir.exists():
                 backup = job.decode_dir.with_name(f"{job.decode_dir.name}.partial_{ts_tag}")
+                if backup.exists():
+                    b_idx = 1
+                    while job.decode_dir.with_name(f"{job.decode_dir.name}.partial_{ts_tag}_{b_idx}").exists():
+                        b_idx += 1
+                    backup = job.decode_dir.with_name(f"{job.decode_dir.name}.partial_{ts_tag}_{b_idx}")
                 shutil.move(str(job.decode_dir), str(backup))
 
-            cmd = [
-                apktool.path,
-                "d",
-                "--keep-broken-res",
-                "--match-original",
-                "--verbose",
-                "--jobs",
-                str(cfg.jobs),
-            ]
-            if skip_smali:
-                cmd.append("--no-src")
-            else:
-                cmd.append("--all-src")
-            if skip_res:
-                cmd.append("--no-res")
-            if skip_dbg:
-                cmd.append("--no-debug-info")
-            cmd.extend(["-o", str(job.decode_dir), str(job.apk_path)])
+            cmd = build_apktool_decode_cmd(
+                apktool.path, job.apk_path, job.decode_dir, cfg.jobs, apktool_ver,
+                skip_smali=skip_smali, skip_res=skip_res, skip_dbg=skip_dbg,
+            )
 
             task_log = state.task_log_dir / f"decode_{unit_id}_{safe_slug(job.display_name)}.log"
+            last_log = task_log
             ui.set_active(step="APKTOOL_DECODE")
             ui.render()
             state.log(self.name, f"Decoding [{unit_id}] {job.apk_path}")
@@ -362,14 +392,66 @@ class DecodePhase(BasePhase):
             if runner.interrupted:
                 break
 
+            if rc != 0 and "--all-src" in cmd:
+                ui.push_event("WARN", f"Apktool failed with --all-src (rc={rc}); retrying standard decode...")
+                state.log(self.name, f"Retrying [{unit_id}] without --all-src")
+                if job.decode_dir.exists():
+                    shutil.rmtree(job.decode_dir, ignore_errors=True)
+                cmd_no_all = build_apktool_decode_cmd(
+                    apktool.path, job.apk_path, job.decode_dir, cfg.jobs, apktool_ver,
+                    skip_smali=skip_smali, skip_res=skip_res, skip_dbg=skip_dbg,
+                    use_all_src=False, use_jobs=("--jobs" in cmd),
+                )
+                stdsrc_log = state.task_log_dir / f"decode_{unit_id}_{safe_slug(job.display_name)}_stdsrc.log"
+                rc = runner.run_streamed(
+                    cmd_no_all,
+                    stdsrc_log,
+                    on_line=ui.push_stream,
+                    on_tick=ui.render,
+                    inject_java_xmx=True,
+                )
+                cmd = cmd_no_all
+                last_log = stdsrc_log
+                if runner.interrupted:
+                    break
+
+            if rc != 0 and "--jobs" in cmd:
+                try:
+                    log_txt = last_log.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    log_txt = ""
+                if "jobs" in log_txt.lower() and ("unrecognized" in log_txt.lower() or "invalid" in log_txt.lower()):
+                    ui.push_event("WARN", "Apktool rejected --jobs; retrying without --jobs...")
+                    if job.decode_dir.exists():
+                        shutil.rmtree(job.decode_dir, ignore_errors=True)
+                    cmd = build_apktool_decode_cmd(
+                        apktool.path, job.apk_path, job.decode_dir, cfg.jobs, apktool_ver,
+                        skip_smali=skip_smali, skip_res=skip_res, skip_dbg=skip_dbg,
+                        use_all_src=False, use_jobs=False,
+                    )
+                    nojobs_log = state.task_log_dir / f"decode_{unit_id}_{safe_slug(job.display_name)}_nojobs.log"
+                    rc = runner.run_streamed(
+                        cmd,
+                        nojobs_log,
+                        on_line=ui.push_stream,
+                        on_tick=ui.render,
+                        inject_java_xmx=True,
+                    )
+                    last_log = nojobs_log
+                    if runner.interrupted:
+                        break
+
             res_fallback_used = False
             if rc != 0 and not skip_res:
                 ui.push_event("WARN", f"Apktool res failed (rc={rc}); retrying with --no-res fallback...")
                 state.log(self.name, f"Retrying [{unit_id}] with --no-res fallback")
                 if job.decode_dir.exists():
                     shutil.rmtree(job.decode_dir, ignore_errors=True)
-                fb_cmd = [x for x in cmd if x not in ("--keep-broken-res",)]
-                fb_cmd.insert(2, "--no-res")
+                fb_cmd = build_apktool_decode_cmd(
+                    apktool.path, job.apk_path, job.decode_dir, cfg.jobs, apktool_ver,
+                    skip_smali=skip_smali, skip_res=True, skip_dbg=skip_dbg,
+                    use_all_src=False, use_jobs=("--jobs" in cmd),
+                )
                 fb_log = state.task_log_dir / f"decode_{unit_id}_{safe_slug(job.display_name)}_nores.log"
                 rc = runner.run_streamed(
                     fb_cmd, fb_log, on_line=ui.push_stream, on_tick=ui.render, inject_java_xmx=True
@@ -380,18 +462,19 @@ class DecodePhase(BasePhase):
                     res_fallback_used = True
                     m_out = job.decode_dir / "AndroidManifest.xml"
                     try:
-                        if m_out.is_file():
+                        if m_out.is_file() and not m_out.is_symlink():
                             m_out.write_text(decode_axml_bytes(m_out.read_bytes()), encoding="utf-8")
                         elif zipfile.is_zipfile(job.apk_path):
                             with zipfile.ZipFile(job.apk_path, "r") as zf:
                                 if "AndroidManifest.xml" in zf.namelist():
-                                    m_out.write_text(decode_axml_bytes(zf.read("AndroidManifest.xml")), encoding="utf-8")
+                                    raw_m = safe_read_zip_bytes(zf, "AndroidManifest.xml", max_bytes=MAX_PEEK_MANIFEST_BYTES)
+                                    m_out.write_text(decode_axml_bytes(raw_m), encoding="utf-8")
                     except Exception:
                         pass
                     state.record_error(
                         self.name, job.display_name,
                         "Apktool resources failed; recovered smali/assets/lib/manifest via --no-res fallback",
-                        exit_code=0, log_file=str(task_log),
+                        exit_code=0, log_file=str(last_log),
                     )
 
             processed += 1
@@ -413,7 +496,8 @@ class DecodePhase(BasePhase):
             if rc == 0 and job.decode_dir.is_dir():
                 succeeded += 1
                 ui.inc_stat("success")
-                unit.phase_status["decode"] = "PARTIAL_NORES" if res_fallback_used else "SUCCESS"
+                decode_status_tag = "PARTIAL_NORES" if res_fallback_used else "SUCCESS"
+                unit.phase_status["decode"] = decode_status_tag
                 ui.push_event("OK", f"Decoded [{unit_id}] {job.display_name}")
 
                 do_inv = (not skip_inv) and (not inv_marker.exists())
@@ -434,7 +518,7 @@ class DecodePhase(BasePhase):
                 with apk_inv.open("a", encoding="utf-8") as f:
                     f.write(
                         f"{unit_id}\t{job.role}\t{job.display_name}\t{job.depth}\t"
-                        f"{apk_hash}\tSUCCESS\t{job.apk_path}\t{job.decode_dir}\n"
+                        f"{apk_hash}\t{decode_status_tag}\t{job.apk_path}\t{job.decode_dir}\n"
                     )
 
                 if emb:
@@ -445,7 +529,7 @@ class DecodePhase(BasePhase):
                 failed += 1
                 ui.inc_stat("failed")
                 unit.phase_status["decode"] = "FAILED"
-                state.record_error(self.name, job.display_name, f"Apktool exited with {rc}", exit_code=rc, log_file=str(task_log))
+                state.record_error(self.name, job.display_name, f"Apktool exited with {rc}", exit_code=rc, log_file=str(last_log))
                 ui.push_event("FAIL", f"Apktool exit {rc}: {job.display_name}")
                 with apk_inv.open("a", encoding="utf-8") as f:
                     f.write(

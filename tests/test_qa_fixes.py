@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from dexsect import __version__
 from dexsect.core.config import RunConfig
 from dexsect.core.context import ArtifactUnit, PipelineContext, WorkspaceState
 from dexsect.core.ui import TerminalDashboard
@@ -68,7 +69,7 @@ class TestQARegressionFixes(unittest.TestCase):
             ))
             ws.save()
 
-            ctx = PipelineContext(RunConfig(target_path=root, output_dir=root, quiet=True), ws, TerminalDashboard("4.0.0", quiet=True))
+            ctx = PipelineContext(RunConfig(target_path=root, output_dir=root, quiet=True), ws, TerminalDashboard(__version__, quiet=True))
             InspectPlugin().execute(ctx, profile="standard")
 
             db = FindingsDB(root / "10_Analysis" / "findings.db")

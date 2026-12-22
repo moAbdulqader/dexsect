@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Set
@@ -6,6 +7,9 @@ from typing import Any, Dict, List, Set
 from ..core.context import PipelineContext
 from ..storage.findings_db import FindingsDB
 from .base import BaseAnalysisPlugin
+
+
+QUOTED_LIB_RE = re.compile(r'^["\']([^"\']+)["\']$')
 
 
 class TracePlugin(BaseAnalysisPlugin):
@@ -23,10 +27,8 @@ class TracePlugin(BaseAnalysisPlugin):
             direct = db.query_findings(text_query=query, limit=limit)
             related_classes: Set[str] = set()
             related_libs: Set[str] = set()
-            related_units: Set[str] = set()
 
             for r in direct:
-                related_units.add(r["unit_id"])
                 if r.get("class_name"):
                     related_classes.add(r["class_name"])
                 val = str(r.get("value", ""))
@@ -38,10 +40,13 @@ class TracePlugin(BaseAnalysisPlugin):
                     if "." in sig:
                         related_classes.add(sig.rsplit(".", 1)[0])
                 elif cid == "REF-002":
-                    lib_tok = val.split("|", 1)[0].strip().strip("\"'")
-                    if lib_tok:
-                        lib_base = Path(lib_tok).name
-                        related_libs.add(f"lib{lib_base}.so" if not lib_base.endswith(".so") else lib_base)
+                    raw_arg = val.split("|", 1)[0].strip()
+                    qm = QUOTED_LIB_RE.match(raw_arg)
+                    if qm:
+                        lib_tok = qm.group(1).strip()
+                        if lib_tok:
+                            lib_base = Path(lib_tok).name
+                            related_libs.add(f"lib{lib_base}.so" if not lib_base.endswith(".so") else lib_base)
                 elif cid in ("NAT-001", "NAT-002") and r.get("title"):
                     related_libs.add(Path(r.get("file_path") or val).name)
 
@@ -50,19 +55,25 @@ class TracePlugin(BaseAnalysisPlugin):
             java_links: List[Dict[str, Any]] = []
             native_links: List[Dict[str, Any]] = []
             network_links: List[Dict[str, Any]] = []
+            meta_res_links: List[Dict[str, Any]] = []
 
             seen_ids: Set[int] = {r["id"] for r in direct}
 
             def _route(row: Dict[str, Any]) -> None:
                 cid = row["catalog_id"]
+                lyr = str(row.get("layer") or "").lower()
                 if cid.startswith(("ACT-", "SRV-", "REC-", "PRO-", "PER-", "SIG-")):
                     manifest_links.append(row)
                 elif cid.startswith("INT-"):
                     intent_links.append(row)
-                elif cid.startswith(("NAT-",)):
+                elif cid.startswith("NAT-") or (cid.startswith(("STR-", "CUSTOM-")) and lyr == "native"):
                     native_links.append(row)
                 elif cid.startswith(("URL-", "NET-", "NAPI-", "CFG-")):
                     network_links.append(row)
+                elif cid.startswith(("APP-", "BND-", "RES-", "AST-", "DB-", "FLT-", "RN-", "UNT-", "WEB-", "XAM-")) or (
+                    cid.startswith(("STR-", "SEC-", "CUSTOM-")) and lyr in ("resources", "assets", "framework")
+                ):
+                    meta_res_links.append(row)
                 else:
                     java_links.append(row)
 
@@ -77,7 +88,10 @@ class TracePlugin(BaseAnalysisPlugin):
 
             for lib in sorted(related_libs)[:15]:
                 lib_stem = lib.removeprefix("lib").removesuffix(".so")
-                for q_tok in (lib, lib_stem):
+                tokens = [lib]
+                if len(lib_stem) >= 3:
+                    tokens.append(lib_stem)
+                for q_tok in tokens:
                     if not q_tok:
                         continue
                     for r in db.query_findings(catalog_ids=["NAT-*", "REF-002"], text_query=q_tok, limit=80):
@@ -98,6 +112,7 @@ class TracePlugin(BaseAnalysisPlugin):
                     "java_smali_and_security": java_links[:limit],
                     "native_and_jni": native_links[:limit],
                     "network_and_configs": network_links[:limit],
+                    "metadata_and_resources": meta_res_links[:limit],
                 },
             }
         finally:
@@ -128,6 +143,7 @@ def format_trace_output(trace_data: Dict[str, Any], fmt: str = "tree") -> str:
         ("java_smali_and_security", "[3] JAVA / KOTLIN / SMALI & INDICATORS"),
         ("native_and_jni", "[4] NATIVE ELF (.so) & JNI BRIDGES"),
         ("network_and_configs", "[5] NETWORK, URLS & CONFIGURATIONS"),
+        ("metadata_and_resources", "[6] METADATA, RESOURCES, ASSETS & FRAMEWORKS"),
     ]
     for key, title in labels:
         items = trace_data["layers"].get(key, [])

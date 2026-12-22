@@ -66,7 +66,21 @@
     "class_method": "Classe / Método",
     "extra_meta": "Metadados Estruturados",
     "close_btn": "Fechar",
-    "quick_id_hint": "Filtrar por ID do Catálogo (clique para alternar):"
+    "quick_id_hint": "Filtrar por ID do Catálogo (clique para alternar):",
+    "lbl_flags": "Indicadores",
+    "no_cert_data": "Sem dados de certificado",
+    "no_native_so": "Sem bibliotecas .so nativas",
+    "none_val": "Nenhum",
+    "scope_ratio_fmt": "App {app}% / Terceiros {tp}%",
+    "showing_group_note": "Exibindo 80 de {n}. Mude para Tabela/Cartões ou exporte para ver tudo.",
+    "invalid_regex": "Expressão Regex inválida",
+    "lbl_unit": "Unidade",
+    "lbl_scope": "Escopo",
+    "lbl_confidence": "Confiança",
+    "lbl_layer": "Camada",
+    "lbl_hits": "Ocorrências",
+    "lbl_class": "Classe",
+    "lbl_method": "Método"
   },
   "kpis": {
     "total_findings": "Total Achados",
@@ -106,5 +120,38 @@
     "items_unit": "itens únicos",
     "no_findings": "Nenhum achado nesta seção.",
     "none": "Nenhum"
+  },
+  "domains": {
+    "Application Identity": "Identidade do App",
+    "Assets & Files": "Assets e Arquivos",
+    "Bundles & Embedded": "Bundles e Embutidos",
+    "Code Intelligence": "Análise de Código",
+    "Components": "Componentes",
+    "Configuration & IDs": "Configuração e IDs",
+    "Custom Rules": "Regras Personalizadas",
+    "DEX & Smali": "DEX e Smali",
+    "Databases": "Bancos de Dados",
+    "Frameworks": "Frameworks",
+    "Intents & Deep Links": "Intents e Deep Links",
+    "Native Libraries": "Bibliotecas Nativas",
+    "Network & URLs": "Rede e URLs",
+    "Permissions": "Permissões",
+    "Resources": "Recursos",
+    "Security Indicators": "Indicadores de Segurança",
+    "Signing & Integrity": "Assinatura e Integridade",
+    "Strings & Constants": "Strings e Constantes"
+  },
+  "diff": {
+    "title": "Relatório Diferencial DexSect",
+    "hdr_suffix": "Relatório Diferencial",
+    "baseline": "Base",
+    "target": "Alvo",
+    "added_items": "Itens Adicionados",
+    "removed_items": "Itens Removidos",
+    "scope_filter": "Filtro de Escopo",
+    "search_ph": "Pesquisar achados adicionados ou removidos...",
+    "all_changes": "Todas as Mudanças (+ e -)",
+    "added_only": "Somente Adicionados (+)",
+    "removed_only": "Somente Removidos (-)"
   }
 }

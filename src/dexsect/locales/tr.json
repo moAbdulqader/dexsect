@@ -66,7 +66,21 @@
     "class_method": "Sınıf / Metot",
     "extra_meta": "Yapılandırılmış Veri",
     "close_btn": "Kapat",
-    "quick_id_hint": "Katalog ID ile filtrele (seçmek için tıklayın):"
+    "quick_id_hint": "Katalog ID ile filtrele (seçmek için tıklayın):",
+    "lbl_flags": "Bayraklar",
+    "no_cert_data": "Sertifika verisi yok",
+    "no_native_so": "Yerel .so dosyası yok",
+    "none_val": "Yok",
+    "scope_ratio_fmt": "Uygulama %{app} / 3. Taraf %{tp}",
+    "showing_group_note": "{n} sonuçtan 80 tanesi gösteriliyor. Tümü için Tablo/Kartlar'a geçin veya dışa aktarın.",
+    "invalid_regex": "Geçersiz Regex deseni",
+    "lbl_unit": "Birim",
+    "lbl_scope": "Kapsam",
+    "lbl_confidence": "Güven",
+    "lbl_layer": "Katman",
+    "lbl_hits": "Tekrar",
+    "lbl_class": "Sınıf",
+    "lbl_method": "Metot"
   },
   "kpis": {
     "total_findings": "Toplam Bulgu",
@@ -106,5 +120,38 @@
     "items_unit": "benzersiz öğe",
     "no_findings": "Bu bölümde bulgu yok.",
     "none": "Yok"
+  },
+  "domains": {
+    "Application Identity": "Uygulama Kimliği",
+    "Assets & Files": "Varlıklar ve Dosyalar",
+    "Bundles & Embedded": "Paketler ve Gömülü",
+    "Code Intelligence": "Kod Analizi",
+    "Components": "Bileşenler",
+    "Configuration & IDs": "Yapılandırma ve ID'ler",
+    "Custom Rules": "Özel Kurallar",
+    "DEX & Smali": "DEX ve Smali",
+    "Databases": "Veritabanları",
+    "Frameworks": "Çatılar",
+    "Intents & Deep Links": "Intent ve Deep Linkler",
+    "Native Libraries": "Native Kütüphaneler",
+    "Network & URLs": "Ağ ve URL'ler",
+    "Permissions": "İzinler",
+    "Resources": "Kaynaklar",
+    "Security Indicators": "Güvenlik Göstergeleri",
+    "Signing & Integrity": "İmza ve Bütünlük",
+    "Strings & Constants": "Metinler ve Sabitler"
+  },
+  "diff": {
+    "title": "DexSect Fark Analizi Raporu",
+    "hdr_suffix": "Fark Raporu",
+    "baseline": "Temel",
+    "target": "Hedef",
+    "added_items": "Eklenen Öğeler",
+    "removed_items": "Kaldırılan Öğeler",
+    "scope_filter": "Kapsam Filtresi",
+    "search_ph": "Eklenen/kaldırılan bulgularda ara...",
+    "all_changes": "Tüm Değişiklikler (+ ve -)",
+    "added_only": "Yalnızca Eklenenler (+)",
+    "removed_only": "Yalnızca Kaldırılanlar (-)"
   }
 }

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dexsect"
-version = "4.2.0"
+dynamic = ["version"]
 description = "Cross-Platform Android APK/Bundle Unpacking, Catalog-Driven Static Inspection & Reporting Toolkit"
 readme = "README.md"
 authors = [{ name = "moAbdulqader", email = "mohammed_abdulqader@proton.me" }]
@@ -43,11 +43,14 @@ Changelog = "https://github.com/moAbdulqader/dexsect/blob/main/CHANGELOG.md"
 [project.scripts]
 dexsect = "dexsect.cli:main"
 
+[tool.setuptools.dynamic]
+version = { attr = "dexsect.__version__" }
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-dexsect = ["catalog/*.json", "locales/*.json", "rules/*.json"]
+dexsect = ["catalog/*.json", "locales/*.json", "rules/*.json", "reporting/templates/*.html"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "tests"]
@@ -62,4 +65,4 @@ line-length = 160
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E9", "F63", "F7", "F82", "F811"]
+select = ["E9", "F63", "F7", "F82", "F811", "F401", "F841"]

@@ -15,6 +15,8 @@ RES_XML_END_ELEMENT_TYPE = 0x0103
 RES_XML_CDATA_TYPE = 0x0104
 
 UTF8_FLAG = 1 << 8
+ANDROID_NS_URI = "http://schemas.android.com/apk/res/android"
+MAX_XML_DEPTH = 64
 
 # Verified AOSP android.R.attr resource IDs for AAPT2 empty-string attributes
 ANDROID_ATTR_IDS: Dict[int, str] = {
@@ -95,8 +97,8 @@ ANDROID_ATTR_IDS: Dict[int, str] = {
 DIM_UNITS = ("px", "dp", "sp", "pt", "in", "mm")
 FRAC_UNITS = ("%", "%p")
 RADIX_MULTS = (1.0, 1.0 / (1 << 7), 1.0 / (1 << 15), 1.0 / (1 << 23))
-XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
-XML_NAME_SAFE_RE = re.compile(r"[^a-zA-Z0-9_.:-]")
+XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
+XML_NAME_SAFE_RE = re.compile(r"[^a-zA-Z0-9_.-]")
 
 
 def is_binary_axml(data: bytes) -> bool:
@@ -114,43 +116,61 @@ def _clean_xml_name(name: str, fallback: str) -> str:
     return cleaned
 
 
-def _read_len8(buf: bytes, off: int) -> Tuple[int, int]:
+def _read_len8(buf: bytes, off: int, end: int) -> Tuple[int, int]:
+    if off >= end:
+        return 0, end
     val = buf[off]
     if val & 0x80:
+        if off + 1 >= end:
+            return 0, end
         return ((val & 0x7F) << 8) | buf[off + 1], off + 2
     return val, off + 1
 
 
-def _read_len16(buf: bytes, off: int) -> Tuple[int, int]:
+def _read_len16(buf: bytes, off: int, end: int) -> Tuple[int, int]:
+    if off + 2 > end:
+        return 0, end
     val = struct.unpack_from("<H", buf, off)[0]
     if val & 0x8000:
+        if off + 4 > end:
+            return 0, end
         hi = val & 0x7FFF
         lo = struct.unpack_from("<H", buf, off + 2)[0]
         return (hi << 16) | lo, off + 4
     return val, off + 2
 
 
-def _parse_string_pool(data: bytes, chunk_off: int) -> List[str]:
+def _parse_string_pool(data: bytes, chunk_off: int, chunk_end: int) -> List[str]:
+    if chunk_off + 28 > chunk_end:
+        return []
     _ctype, _hsize, _csize = struct.unpack_from("<HHI", data, chunk_off)
     str_count, _sty_count, flags, strings_start, _styles_start = struct.unpack_from("<IIIII", data, chunk_off + 8)
+    if strings_start < 28 or chunk_off + strings_start > chunk_end:
+        return []
     is_utf8 = bool(flags & UTF8_FLAG)
     offsets_base = chunk_off + 28
     pool_base = chunk_off + strings_start
+    max_strs = min(str_count, max(0, (pool_base - offsets_base) // 4))
 
     strings: List[str] = []
-    for i in range(str_count):
-        if offsets_base + i * 4 + 4 > len(data):
+    for i in range(max_strs):
+        if offsets_base + i * 4 + 4 > chunk_end:
             break
         rel = struct.unpack_from("<I", data, offsets_base + i * 4)[0]
         pos = pool_base + rel
+        if pos < pool_base or pos >= chunk_end:
+            strings.append("")
+            continue
         try:
             if is_utf8:
-                _, pos = _read_len8(data, pos)
-                byte_len, pos = _read_len8(data, pos)
-                strings.append(data[pos : pos + byte_len].decode("utf-8", errors="replace"))
+                _, pos = _read_len8(data, pos, chunk_end)
+                byte_len, pos = _read_len8(data, pos, chunk_end)
+                slice_end = min(chunk_end, pos + byte_len)
+                strings.append(data[pos:slice_end].decode("utf-8", errors="replace"))
             else:
-                char_len, pos = _read_len16(data, pos)
-                strings.append(data[pos : pos + char_len * 2].decode("utf-16-le", errors="replace"))
+                char_len, pos = _read_len16(data, pos, chunk_end)
+                slice_end = min(chunk_end, pos + char_len * 2)
+                strings.append(data[pos:slice_end].decode("utf-16-le", errors="replace"))
         except Exception:
             strings.append("")
     return strings
@@ -170,7 +190,7 @@ def _decode_complex(raw_data: int, is_fraction: bool) -> str:
 
 
 def _format_attr_value(val_type: int, raw_data: int, raw_str_idx: int, strings: List[str]) -> str:
-    if 0 <= raw_str_idx < len(strings):
+    if 0 <= raw_str_idx < len(strings) and (val_type == 0x03 or strings[raw_str_idx] != ""):
         return _clean_xml_text(strings[raw_str_idx])
     if val_type == 0x03:
         return _clean_xml_text(strings[raw_data]) if 0 <= raw_data < len(strings) else ""
@@ -206,23 +226,31 @@ def decode_axml_bytes(data: bytes) -> str:
         raise ValueError("Input is neither plain XML nor valid Android Binary XML (AXML).")
 
     _ctype, hdr_size, total_size = struct.unpack_from("<HHI", data, 0)
-    pos = hdr_size
     limit = min(len(data), total_size)
+    if hdr_size < 8 or hdr_size > limit:
+        raise ValueError("Invalid AXML root header size.")
+    pos = hdr_size
 
     strings: List[str] = []
     res_map: List[int] = []
-    ns_uri_to_prefix: Dict[str, str] = {}
+    ns_uri_stack: Dict[str, List[str]] = {}
     pending_ns: List[Tuple[str, str]] = []
     out_lines: List[str] = ['<?xml version="1.0" encoding="utf-8"?>']
     depth = 0
+    emitted_root = False
+    has_android_xmlns = False
 
     def _s(idx: int) -> str:
-        return strings[idx] if 0 <= idx < len(strings) else ""
+        return _clean_xml_text(strings[idx]) if 0 <= idx < len(strings) else ""
+
+    def _ns_pref(uri: str) -> str:
+        lst = ns_uri_stack.get(uri)
+        return lst[-1] if lst else ""
 
     def _resolve_attr_name(name_idx: int, ns_idx: int, idx_pos: int) -> str:
         raw_name = _s(name_idx).strip()
         ns_uri = _s(ns_idx)
-        pref = ns_uri_to_prefix.get(ns_uri, "")
+        pref = _ns_pref(ns_uri)
         if not raw_name and 0 <= name_idx < len(res_map):
             rid = res_map[name_idx]
             raw_name = ANDROID_ATTR_IDS.get(rid, f"attr_0x{rid:08x}")
@@ -233,30 +261,46 @@ def decode_axml_bytes(data: bytes) -> str:
 
     while pos + 8 <= limit:
         ctype, chdr, csize = struct.unpack_from("<HHI", data, pos)
-        if csize < 8 or pos + csize > limit:
+        chunk_end = pos + csize
+        if csize < 8 or chunk_end > limit:
             break
 
         if ctype == RES_STRING_POOL_TYPE:
-            strings = _parse_string_pool(data, pos)
+            if csize >= 28:
+                strings = _parse_string_pool(data, pos, chunk_end)
         elif ctype == RES_XML_RESOURCE_MAP_TYPE:
-            cnt = (csize - chdr) // 4
-            res_map = list(struct.unpack_from(f"<{cnt}I", data, pos + chdr))
+            if chdr >= 8 and csize >= chdr:
+                cnt = (csize - chdr) // 4
+                res_map = list(struct.unpack_from(f"<{cnt}I", data, pos + chdr))
         elif ctype == RES_XML_START_NAMESPACE_TYPE:
-            pref_idx, uri_idx = struct.unpack_from("<ii", data, pos + 16)
-            pref, uri = _s(pref_idx), _s(uri_idx)
-            if uri:
-                ns_uri_to_prefix[uri] = pref
-                pending_ns.append((pref, uri))
+            if csize >= 24:
+                pref_idx, uri_idx = struct.unpack_from("<ii", data, pos + 16)
+                pref, uri = _clean_xml_name(_s(pref_idx), "ns") if _s(pref_idx) else "", _s(uri_idx)
+                if uri:
+                    ns_uri_stack.setdefault(uri, []).append(pref)
+                    pending_ns.append((pref, uri))
+                    if uri == ANDROID_NS_URI and pref == "android":
+                        has_android_xmlns = True
         elif ctype == RES_XML_END_NAMESPACE_TYPE:
-            pass
+            if csize >= 24:
+                _pref_idx, uri_idx = struct.unpack_from("<ii", data, pos + 16)
+                uri = _s(uri_idx)
+                if uri and ns_uri_stack.get(uri):
+                    ns_uri_stack[uri].pop()
+                    if not ns_uri_stack[uri]:
+                        del ns_uri_stack[uri]
         elif ctype == RES_XML_START_ELEMENT_TYPE:
+            if csize < 36:
+                pos = chunk_end
+                continue
             ns_idx, name_idx, attr_start, attr_size, attr_count, _, _, _ = struct.unpack_from(
                 "<iiHHHHHH", data, pos + 16
             )
             tag_name = _clean_xml_name(_s(name_idx), "node")
             ns_uri = _s(ns_idx)
-            if ns_uri and ns_uri_to_prefix.get(ns_uri):
-                tag_name = f"{ns_uri_to_prefix[ns_uri]}:{tag_name}"
+            tag_pref = _ns_pref(ns_uri) if ns_uri else ""
+            if tag_pref:
+                tag_name = f"{tag_pref}:{tag_name}"
 
             attrs: List[str] = []
             seen_attr_names = set()
@@ -269,39 +313,55 @@ def decode_axml_bytes(data: bytes) -> str:
 
             attr_pos = pos + 16 + attr_start
             step = max(20, attr_size)
-            for i in range(attr_count):
-                cur = attr_pos + i * step
-                if cur + 20 > pos + csize:
-                    break
-                a_ns, a_name, a_raw, _tsize, _res0, a_type, a_data = struct.unpack_from("<iiiHBBI", data, cur)
-                aname = _resolve_attr_name(a_name, a_ns, i)
-                if aname in seen_attr_names:
-                    continue
-                seen_attr_names.add(aname)
-                aval = _format_attr_value(a_type, a_data, a_raw, strings)
-                attrs.append(f'{aname}="{escape(aval)}"')
+            needs_android_ns = False
+            if attr_pos >= pos + 36:
+                for i in range(attr_count):
+                    cur = attr_pos + i * step
+                    if cur + 20 > chunk_end:
+                        break
+                    a_ns, a_name, a_raw, _tsize, _res0, a_type, a_data = struct.unpack_from("<iiiHBBI", data, cur)
+                    aname = _resolve_attr_name(a_name, a_ns, i)
+                    if aname.startswith("android:") and not has_android_xmlns:
+                        needs_android_ns = True
+                    if aname in seen_attr_names:
+                        continue
+                    seen_attr_names.add(aname)
+                    aval = _format_attr_value(a_type, a_data, a_raw, strings)
+                    attrs.append(f'{aname}="{escape(aval)}"')
 
-            indent = "  " * depth
+            if needs_android_ns and not has_android_xmlns and "xmlns:android" not in seen_attr_names:
+                attrs.insert(0, f'xmlns:android="{ANDROID_NS_URI}"')
+                if not emitted_root:
+                    has_android_xmlns = True
+            emitted_root = True
+
+            indent = "  " * min(depth, MAX_XML_DEPTH)
             out_lines.append(f"{indent}<{tag_name} {' '.join(attrs)}>" if attrs else f"{indent}<{tag_name}>")
             depth += 1
         elif ctype == RES_XML_END_ELEMENT_TYPE:
-            depth = max(0, depth - 1)
-            ns_idx, name_idx = struct.unpack_from("<ii", data, pos + 16)
-            tag_name = _clean_xml_name(_s(name_idx), "node")
-            ns_uri = _s(ns_idx)
-            if ns_uri and ns_uri_to_prefix.get(ns_uri):
-                tag_name = f"{ns_uri_to_prefix[ns_uri]}:{tag_name}"
-            out_lines.append(f"{'  ' * depth}</{tag_name}>")
+            if csize >= 24:
+                depth = max(0, depth - 1)
+                ns_idx, name_idx = struct.unpack_from("<ii", data, pos + 16)
+                tag_name = _clean_xml_name(_s(name_idx), "node")
+                ns_uri = _s(ns_idx)
+                tag_pref = _ns_pref(ns_uri) if ns_uri else ""
+                if tag_pref:
+                    tag_name = f"{tag_pref}:{tag_name}"
+                out_lines.append(f"{'  ' * min(depth, MAX_XML_DEPTH)}</{tag_name}>")
         elif ctype == RES_XML_CDATA_TYPE:
-            raw_idx = struct.unpack_from("<i", data, pos + 16)[0]
-            txt = _clean_xml_text(_s(raw_idx)).strip()
-            if txt:
-                out_lines.append(f"{'  ' * depth}{escape(txt)}")
+            if csize >= 20:
+                raw_idx = struct.unpack_from("<i", data, pos + 16)[0]
+                txt = _clean_xml_text(_s(raw_idx)).strip()
+                if txt:
+                    out_lines.append(f"{'  ' * min(depth, MAX_XML_DEPTH)}{escape(txt)}")
 
-        pos += csize
+        pos = chunk_end
 
     return "\n".join(out_lines) + "\n"
 
 
-def decode_axml_file(path: Path) -> str:
+def decode_axml_file(path: Path, max_bytes: int = 32 * 1024 * 1024) -> str:
+    sz = path.stat().st_size
+    if sz > max_bytes:
+        raise ValueError(f"XML file exceeds safe size limit ({sz} > {max_bytes} bytes): {path}")
     return decode_axml_bytes(path.read_bytes())

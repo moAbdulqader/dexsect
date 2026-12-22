@@ -5,6 +5,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from dexsect import __version__
 from dexsect.core.config import discover_tools
 from dexsect.core.context import WorkspaceState
 from dexsect.core.i18n import USER_LOCALES_DIR
@@ -148,7 +149,7 @@ class TestBatch1CoreAndParsers(unittest.TestCase):
         t.join()
         self.assertEqual(exc_holder, [])
 
-        ui = TerminalDashboard("4.1.0", quiet=False)
+        ui = TerminalDashboard(__version__, quiet=False)
         ui.is_tty = False
         ui.start()
         self.assertTrue(ui.started)

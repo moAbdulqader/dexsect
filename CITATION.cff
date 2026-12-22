@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+title: "DexSect: Cross-Platform Android APK/Bundle Unpacking, Catalog-Driven Static Inspection & Reporting Toolkit"
+message: "If you use DexSect in academic research, DFIR investigations, or security assessments, please cite it using this metadata."
+type: software
+version: "4.3.0"
+date-released: "2026-12-21"
+abstract: "A zero-dependency pure-Python static analysis and binary inspection toolkit for Android APKs, split bundles, embedded payloads, ELF libraries, and cross-platform frameworks, producing SQLite FTS5 evidence workspaces with a Coverage Ledger and SARIF 2.1.0 output."
+authors:
+  - alias: moAbdulqader
+    email: mohammed_abdulqader@proton.me
+repository-code: "https://github.com/moAbdulqader/dexsect"
+url: "https://github.com/moAbdulqader/dexsect"
+license: MIT
+keywords:
+  - android
+  - apk
+  - static-analysis
+  - reverse-engineering
+  - dfir
+  - sarif
+  - zero-dependency

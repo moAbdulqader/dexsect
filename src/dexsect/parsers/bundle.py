@@ -1,7 +1,6 @@
 import io
 import json
 import re
-import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -9,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from ..core.utils import safe_read_zip_bytes
 from .axml import decode_axml_bytes
 
 
@@ -18,6 +18,8 @@ ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 MAX_SINGLE_APK_BYTES = 2 * 1024 * 1024 * 1024     # 2 GB
 MAX_BUNDLE_TOTAL_BYTES = 4 * 1024 * 1024 * 1024   # 4 GB
 IN_MEM_PEEK_LIMIT = 32 * 1024 * 1024              # 32 MB
+MAX_PEEK_MANIFEST_BYTES = 16 * 1024 * 1024        # 16 MB
+MAX_MANIFEST_JSON_BYTES = 4 * 1024 * 1024         # 4 MB
 
 
 @dataclass
@@ -29,6 +31,8 @@ class BundleUnit:
 
 def is_zip_archive(path: Path) -> bool:
     try:
+        if path.is_dir() or path.is_symlink():
+            return False
         with path.open("rb") as f:
             return f.read(4) == b"PK\x03\x04"
     except OSError:
@@ -36,6 +40,8 @@ def is_zip_archive(path: Path) -> bool:
 
 
 def detect_archive_kind(input_path: Path) -> str:
+    if input_path.is_dir():
+        return "DIR_APKS"
     ext = input_path.suffix.lower()
     if ext == ".apk":
         return "SINGLE_APK"
@@ -65,7 +71,8 @@ def _score_base_apk_candidate(apk_path: Path) -> Tuple[int, int, int]:
             has_app = 0
             if has_manifest:
                 try:
-                    txt = decode_axml_bytes(zf.read("AndroidManifest.xml"))
+                    raw_m = safe_read_zip_bytes(zf, "AndroidManifest.xml", max_bytes=MAX_PEEK_MANIFEST_BYTES)
+                    txt = decode_axml_bytes(raw_m)
                     if "<application" in txt:
                         has_app = 1
                 except Exception:
@@ -77,19 +84,35 @@ def _score_base_apk_candidate(apk_path: Path) -> Tuple[int, int, int]:
 
 def peek_package_identity(input_path: Path) -> Tuple[str, str]:
     """Quickly extract (package_name, version_name) from an APK or bundle before unpacking."""
+    if input_path.is_dir():
+        apk_files = sorted(
+            p for p in input_path.rglob("*")
+            if not p.is_symlink() and p.is_file() and p.suffix.lower() == ".apk"
+        )
+        if apk_files:
+            base = next((p for p in apk_files if p.name.lower() in ("base.apk", "base-master.apk")), None)
+            if not base:
+                base = max(apk_files, key=_score_base_apk_candidate)
+            return peek_package_identity(base)
+        return input_path.name, ""
+
     if not input_path.is_file() or not is_zip_archive(input_path):
         return input_path.stem, ""
     try:
         with zipfile.ZipFile(input_path, "r") as zf:
             names = zf.namelist()
             if "AndroidManifest.xml" in names:
-                pkg, ver = _read_manifest_pkg_ver(zf.read("AndroidManifest.xml"))
+                raw_m = safe_read_zip_bytes(zf, "AndroidManifest.xml", max_bytes=MAX_PEEK_MANIFEST_BYTES)
+                pkg, ver = _read_manifest_pkg_ver(raw_m)
                 if pkg:
                     return pkg, ver
 
             if "manifest.json" in names:
                 try:
-                    meta = json.loads(zf.read("manifest.json").decode("utf-8", errors="replace"))
+                    raw_mj = safe_read_zip_bytes(zf, "manifest.json", max_bytes=MAX_MANIFEST_JSON_BYTES)
+                    meta = json.loads(raw_mj.decode("utf-8", errors="replace"))
+                    if not isinstance(meta, dict):
+                        meta = {}
                     pkg = str(meta.get("package_name") or "").strip()
                     ver = str(meta.get("version_name") or "").strip()
                     if pkg:
@@ -104,19 +127,32 @@ def peek_package_identity(input_path: Path) -> Tuple[str, str]:
             if base_name:
                 binfo = zf.getinfo(base_name)
                 if binfo.file_size <= IN_MEM_PEEK_LIMIT:
-                    with zipfile.ZipFile(io.BytesIO(zf.read(base_name)), "r") as bzf:
+                    raw_apk = safe_read_zip_bytes(zf, binfo, max_bytes=IN_MEM_PEEK_LIMIT)
+                    with zipfile.ZipFile(io.BytesIO(raw_apk), "r") as bzf:
                         if "AndroidManifest.xml" in bzf.namelist():
-                            pkg, ver = _read_manifest_pkg_ver(bzf.read("AndroidManifest.xml"))
+                            raw_bm = safe_read_zip_bytes(bzf, "AndroidManifest.xml", max_bytes=MAX_PEEK_MANIFEST_BYTES)
+                            pkg, ver = _read_manifest_pkg_ver(raw_bm)
                             if pkg:
                                 return pkg, ver
                 else:
+                    if binfo.file_size > MAX_SINGLE_APK_BYTES:
+                        return input_path.stem, ""
                     with tempfile.TemporaryFile() as tf:
-                        with zf.open(base_name, "r") as src_f:
-                            shutil.copyfileobj(src_f, tf, length=1024 * 512)
+                        copied = 0
+                        with zf.open(binfo, "r") as src_f:
+                            while True:
+                                chunk = src_f.read(512 * 1024)
+                                if not chunk:
+                                    break
+                                copied += len(chunk)
+                                if copied > MAX_SINGLE_APK_BYTES:
+                                    raise ValueError("Inner APK exceeded max peek limit")
+                                tf.write(chunk)
                         tf.seek(0)
                         with zipfile.ZipFile(tf, "r") as bzf:
                             if "AndroidManifest.xml" in bzf.namelist():
-                                pkg, ver = _read_manifest_pkg_ver(bzf.read("AndroidManifest.xml"))
+                                raw_bm = safe_read_zip_bytes(bzf, "AndroidManifest.xml", max_bytes=MAX_PEEK_MANIFEST_BYTES)
+                                pkg, ver = _read_manifest_pkg_ver(raw_bm)
                                 if pkg:
                                     return pkg, ver
     except Exception:
@@ -146,6 +182,27 @@ def extract_apk_units(
     extract_dir: Path,
     skip_lang_splits: bool = False,
 ) -> Tuple[str, List[BundleUnit], Optional[dict]]:
+    if input_path.is_dir():
+        apk_files = sorted(
+            p for p in input_path.rglob("*")
+            if not p.is_symlink() and p.is_file() and p.suffix.lower() == ".apk"
+        )
+        if not apk_files:
+            raise ValueError(f"No .apk files found in directory: {input_path}")
+        main_apk = next((p for p in apk_files if p.name.lower() in ("base.apk", "base-master.apk")), None)
+        if not main_apk:
+            main_apk = max(apk_files, key=_score_base_apk_candidate)
+        units: List[BundleUnit] = [
+            BundleUnit(apk_path=main_apk, role="MAIN", display_name=main_apk.stem)
+        ]
+        for p in apk_files:
+            if p == main_apk:
+                continue
+            if skip_lang_splits and LANG_SPLIT_RE.search(p.name):
+                continue
+            units.append(BundleUnit(apk_path=p, role="SPLIT", display_name=p.stem))
+        return "DIR_APKS", units, None
+
     if not is_zip_archive(input_path):
         raise ValueError(f"Not a valid ZIP/APK archive: {input_path}")
 
@@ -171,7 +228,9 @@ def extract_apk_units(
         names = zf.namelist()
         if "manifest.json" in names:
             try:
-                metadata = json.loads(zf.read("manifest.json").decode("utf-8", errors="replace"))
+                raw_mj = safe_read_zip_bytes(zf, "manifest.json", max_bytes=MAX_MANIFEST_JSON_BYTES)
+                parsed_mj = json.loads(raw_mj.decode("utf-8", errors="replace"))
+                metadata = parsed_mj if isinstance(parsed_mj, dict) else None
             except Exception:
                 metadata = None
 
@@ -185,22 +244,39 @@ def extract_apk_units(
             safe_rel = Path(member.lstrip("/\\"))
             if safe_rel.is_absolute() or safe_rel.drive or ".." in safe_rel.parts:
                 continue
-            target = (extract_dir / safe_rel).resolve()
+            raw_target = extract_dir / safe_rel
+            if raw_target.is_symlink():
+                continue
+            target = raw_target.resolve()
             if not target.is_relative_to(extract_root_res):
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            if not target.exists():
+            info = zf.getinfo(member)
+            if info.file_size > MAX_SINGLE_APK_BYTES:
+                raise ValueError(f"Bundle entry exceeds safe single APK limit ({member})")
+            already_ok = target.is_file() and not target.is_symlink() and target.stat().st_size == info.file_size
+            if not already_ok:
+                tmp_target = target.with_name(f".{target.name}.tmp")
                 written_member = 0
-                with zf.open(member) as src, target.open("wb") as dst:
-                    while True:
-                        chunk = src.read(1024 * 256)
-                        if not chunk:
-                            break
-                        written_member += len(chunk)
-                        total_written += len(chunk)
-                        if written_member > MAX_SINGLE_APK_BYTES or total_written > MAX_BUNDLE_TOTAL_BYTES:
-                            raise ValueError(f"Bundle exceeded safe uncompressed size limit ({member})")
-                        dst.write(chunk)
+                try:
+                    with zf.open(info) as src, tmp_target.open("wb") as dst:
+                        while True:
+                            chunk = src.read(1024 * 256)
+                            if not chunk:
+                                break
+                            written_member += len(chunk)
+                            total_written += len(chunk)
+                            if written_member > MAX_SINGLE_APK_BYTES or total_written > MAX_BUNDLE_TOTAL_BYTES:
+                                raise ValueError(f"Bundle exceeded safe uncompressed size limit ({member})")
+                            dst.write(chunk)
+                    tmp_target.replace(target)
+                except Exception:
+                    try:
+                        if tmp_target.exists():
+                            tmp_target.unlink()
+                    except OSError:
+                        pass
+                    raise
             extracted.append(target)
 
     main_apk: Optional[Path] = None

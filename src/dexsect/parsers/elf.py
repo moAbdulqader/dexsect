@@ -1,3 +1,4 @@
+import mmap
 import re
 import struct
 from pathlib import Path
@@ -39,8 +40,13 @@ DT_STRSZ = 10
 DT_SYMENT = 11
 DT_SONAME = 14
 DT_RPATH = 15
+DT_BIND_NOW = 24
 DT_RUNPATH = 29
+DT_FLAGS = 30
+DT_FLAGS_1 = 0x6FFFFFFB
 DT_GNU_HASH = 0x6FFFFEF5
+DF_BIND_NOW = 0x8
+DF_1_NOW = 0x1
 NT_GNU_BUILD_ID = 3
 
 JNI_UNI_RE = re.compile(r"_0([0-9a-fA-F]{4})")
@@ -97,7 +103,7 @@ def _extract_build_id(note_bytes: bytes, endian: str) -> Optional[str]:
 
 
 def _parse_phdrs(
-    data: bytes, is_64: bool, endian: str, e_phoff: int, e_phentsize: int, e_phnum: int
+    data: Any, is_64: bool, endian: str, e_phoff: int, e_phentsize: int, e_phnum: int
 ) -> Tuple[List[Tuple[int, int, int]], List[Dict[str, int]], Dict[str, Any], Optional[str]]:
     loads: List[Tuple[int, int, int]] = []
     dynamics: List[Dict[str, int]] = []
@@ -141,7 +147,7 @@ def _vaddr_to_offset(loads: List[Tuple[int, int, int]], vaddr: int) -> Optional[
     return None
 
 
-def _gnu_hash_sym_count(data: bytes, offset: int, is_64: bool, endian: str) -> int:
+def _gnu_hash_sym_count(data: Any, offset: int, is_64: bool, endian: str) -> int:
     try:
         if offset + 16 > len(data):
             return 0
@@ -169,33 +175,7 @@ def _gnu_hash_sym_count(data: bytes, offset: int, is_64: bool, endian: str) -> i
         return 0
 
 
-def parse_elf(so_path: Path) -> Dict[str, Any]:
-    info: Dict[str, Any] = {
-        "valid_elf": False,
-        "bits": None,
-        "endian": None,
-        "machine": "Unknown",
-        "elf_type": "Unknown",
-        "section_headers_present": False,
-        "stripped": True,
-        "pie": None,
-        "nx": None,
-        "relro": False,
-        "build_id": None,
-        "soname": None,
-        "rpath": [],
-        "needed_libs": [],
-        "jni_exports": [],
-        "exported_functions": [],
-        "imported_functions": [],
-        "size_bytes": 0,
-    }
-    try:
-        info["size_bytes"] = so_path.stat().st_size
-        data = so_path.read_bytes()
-    except OSError:
-        return info
-
+def _parse_elf_data(data: Any, info: Dict[str, Any]) -> Dict[str, Any]:
     if len(data) < 52 or data[:4] != ELF_MAGIC:
         return info
 
@@ -234,8 +214,10 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
 
     exported: Set[str] = set()
     imported: Set[str] = set()
+    canary_objects: Set[str] = set()
     needed: List[str] = []
     rpaths: List[str] = []
+    has_bind_now = False
 
     sym_fmt = endian + ("IBBHQQ" if is_64 else "IIIBBH")
     sym_sz = struct.calcsize(sym_fmt)
@@ -271,7 +253,7 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
                         return b""
                     return data[s["sh_offset"] : s["sh_offset"] + s["sh_size"]]
 
-                for sec in sections:
+                for sec_idx, sec in enumerate(sections):
                     if sec["sh_type"] in (SHT_DYNSYM, SHT_SYMTAB):
                         strtab = _sec(sec["sh_link"])
                         if not strtab:
@@ -279,7 +261,7 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
                         es = sec["sh_entsize"] or sym_sz
                         if es < sym_sz:
                             continue
-                        for j in range(sec["sh_size"] // es):
+                        for j in range(min(sec["sh_size"] // es, 200000)):
                             cur = sec["sh_offset"] + j * es
                             if cur + sym_sz > len(data):
                                 break
@@ -291,21 +273,27 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
                             if not name:
                                 continue
                             st_bind, st_type = st_info >> 4, st_info & 0xF
-                            if st_type in (0, 2) and st_bind in (1, 2):
+                            if st_type == 1 and name == "__stack_chk_guard":
+                                canary_objects.add(name)
+                            elif st_type in (0, 2) and st_bind in (1, 2):
                                 (imported if st_shndx == 0 else exported).add(name)
 
                     elif sec["sh_type"] == SHT_DYNAMIC:
                         strtab = _sec(sec["sh_link"])
-                        if not strtab:
-                            continue
                         es = sec["sh_entsize"] or dyn_sz
-                        for j in range(sec["sh_size"] // es):
+                        if es < dyn_sz:
+                            continue
+                        for j in range(min(sec["sh_size"] // es, 100000)):
                             cur = sec["sh_offset"] + j * dyn_sz
                             if cur + dyn_sz > len(data):
                                 break
                             d_tag, d_val = struct.unpack(dyn_fmt, data[cur : cur + dyn_sz])
                             if d_tag == DT_NULL:
                                 break
+                            if d_tag == DT_BIND_NOW or (d_tag == DT_FLAGS and (d_val & DF_BIND_NOW)) or (d_tag == DT_FLAGS_1 and (d_val & DF_1_NOW)):
+                                has_bind_now = True
+                            if not strtab:
+                                continue
                             if d_tag == DT_NEEDED:
                                 lib = _read_cstr(strtab, d_val)
                                 if lib and lib not in needed:
@@ -317,13 +305,13 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
                                 if rp and rp not in rpaths:
                                     rpaths.append(rp)
                     elif sec["sh_type"] == SHT_NOTE and not info["build_id"]:
-                        nb = _sec(sections.index(sec))
+                        nb = _sec(sec_idx)
                         bid2 = _extract_build_id(nb, endian)
                         if bid2:
                             info["build_id"] = bid2
 
     # 2. PT_DYNAMIC Program Header Fallback (handles stripped and partial-stripped .so)
-    if dynamics and loads and (not info["section_headers_present"] or (not needed and not exported)):
+    if dynamics and loads and (not info["section_headers_present"] or (not needed and not exported) or (info["relro"] and not has_bind_now)):
         for dyn_seg in dynamics:
             d_off = dyn_seg["offset"]
             d_sz = dyn_seg["filesz"]
@@ -340,6 +328,8 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
                 d_tag, d_val = struct.unpack(dyn_fmt, data[cur : cur + dyn_sz])
                 if d_tag == DT_NULL:
                     break
+                if d_tag == DT_BIND_NOW or (d_tag == DT_FLAGS and (d_val & DF_BIND_NOW)) or (d_tag == DT_FLAGS_1 and (d_val & DF_1_NOW)):
+                    has_bind_now = True
                 if d_tag == DT_NEEDED:
                     needed_offsets.append(d_val)
                 elif d_tag in (DT_RPATH, DT_RUNPATH):
@@ -347,6 +337,7 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
                 else:
                     dyn_vals[d_tag] = d_val
 
+            strtab: bytes = b""
             strtab_off = _vaddr_to_offset(loads, dyn_vals[DT_STRTAB]) if DT_STRTAB in dyn_vals else None
             strsz = dyn_vals.get(DT_STRSZ, 0)
             if strtab_off is not None and strsz > 0 and strtab_off + strsz <= len(data):
@@ -364,7 +355,7 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
 
                 symtab_off = _vaddr_to_offset(loads, dyn_vals[DT_SYMTAB]) if DT_SYMTAB in dyn_vals else None
                 syment = dyn_vals.get(DT_SYMENT, sym_sz)
-                if symtab_off is not None and syment >= sym_sz:
+                if symtab_off is not None and syment >= sym_sz and strtab:
                     sym_count = 0
                     if DT_HASH in dyn_vals:
                         h_off = _vaddr_to_offset(loads, dyn_vals[DT_HASH])
@@ -374,7 +365,7 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
                         gh_off = _vaddr_to_offset(loads, dyn_vals[DT_GNU_HASH])
                         if gh_off is not None:
                             sym_count = _gnu_hash_sym_count(data, gh_off, is_64, endian)
-                    if sym_count == 0 and strtab_off > symtab_off:
+                    if sym_count == 0 and strtab_off is not None and strtab_off > symtab_off:
                         sym_count = (strtab_off - symtab_off) // syment
 
                     sym_count = min(sym_count, 100000)
@@ -390,11 +381,18 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
                         if not name:
                             continue
                         st_bind, st_type = st_info >> 4, st_info & 0xF
-                        if st_type in (0, 2) and st_bind in (1, 2):
+                        if st_type == 1 and name == "__stack_chk_guard":
+                            canary_objects.add(name)
+                        elif st_type in (0, 2) and st_bind in (1, 2):
                             (imported if st_shndx == 0 else exported).add(name)
 
     info["rpath"] = rpaths
     info["needed_libs"] = needed
+    info["relro_level"] = ("full" if has_bind_now else "partial") if info["relro"] else "none"
+    info["stack_canary"] = bool(canary_objects) or any(
+        sym in ("__stack_chk_fail", "__stack_chk_guard") or sym.startswith("__stack_chk_fail@")
+        for sym in imported
+    )
     info["jni_exports"] = [
         {"symbol": sym, "demangled": demangle_jni_name(sym)}
         for sym in sorted(exported)
@@ -403,3 +401,56 @@ def parse_elf(so_path: Path) -> Dict[str, Any]:
     info["exported_functions"] = sorted(exported)
     info["imported_functions"] = sorted(imported)
     return info
+
+
+def parse_elf(so_path: Path) -> Dict[str, Any]:
+    info: Dict[str, Any] = {
+        "valid_elf": False,
+        "bits": None,
+        "endian": None,
+        "machine": "Unknown",
+        "elf_type": "Unknown",
+        "section_headers_present": False,
+        "stripped": True,
+        "pie": None,
+        "nx": None,
+        "relro": False,
+        "relro_level": "none",
+        "stack_canary": False,
+        "build_id": None,
+        "soname": None,
+        "rpath": [],
+        "needed_libs": [],
+        "jni_exports": [],
+        "exported_functions": [],
+        "imported_functions": [],
+        "size_bytes": 0,
+    }
+    if so_path.is_symlink():
+        return info
+
+    data_mm = None
+    f_obj = None
+    try:
+        sz = so_path.stat().st_size
+        info["size_bytes"] = sz
+        if sz < 52:
+            return info
+        f_obj = so_path.open("rb")
+        if sz >= 1024:
+            data_mm = mmap.mmap(f_obj.fileno(), 0, access=mmap.ACCESS_READ)
+            return _parse_elf_data(data_mm, info)
+        return _parse_elf_data(f_obj.read(), info)
+    except (OSError, ValueError):
+        return info
+    finally:
+        if data_mm is not None:
+            try:
+                data_mm.close()
+            except Exception:
+                pass
+        if f_obj is not None:
+            try:
+                f_obj.close()
+            except Exception:
+                pass

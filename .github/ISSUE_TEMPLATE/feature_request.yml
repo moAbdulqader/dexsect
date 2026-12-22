@@ -1,0 +1,11 @@
+name: Feature Request
+description: Suggest an improvement aligned with docs/ROADMAP.md
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: details
+    attributes:
+      label: Problem & Proposed Solution
+      description: Confirm whether it keeps zero mandatory Python dependencies.
+    validations:
+      required: true

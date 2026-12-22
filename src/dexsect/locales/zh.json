@@ -66,7 +66,21 @@
     "class_method": "类 / 方法",
     "extra_meta": "结构化元数据",
     "close_btn": "关闭",
-    "quick_id_hint": "按目录 ID 快速筛选（点击切换）："
+    "quick_id_hint": "按目录 ID 快速筛选（点击切换）：",
+    "lbl_flags": "安全标志",
+    "no_cert_data": "无证书数据",
+    "no_native_so": "无原生 .so 文件",
+    "none_val": "无",
+    "scope_ratio_fmt": "应用 {app}% / 第三方 {tp}%",
+    "showing_group_note": "仅显示 {n} 条中的前 80 条。请切换表格/卡片或导出查看全部。",
+    "invalid_regex": "无效的正则表达式",
+    "lbl_unit": "模块",
+    "lbl_scope": "范围",
+    "lbl_confidence": "置信度",
+    "lbl_layer": "层级",
+    "lbl_hits": "命中数",
+    "lbl_class": "类",
+    "lbl_method": "方法"
   },
   "kpis": {
     "total_findings": "发现总数",
@@ -106,5 +120,38 @@
     "items_unit": "条去重记录",
     "no_findings": "该部分暂无发现。",
     "none": "无"
+  },
+  "domains": {
+    "Application Identity": "应用身份",
+    "Assets & Files": "资产与文件",
+    "Bundles & Embedded": "捆绑包与嵌入",
+    "Code Intelligence": "代码分析",
+    "Components": "Android 组件",
+    "Configuration & IDs": "配置与 ID",
+    "Custom Rules": "自定义规则",
+    "DEX & Smali": "DEX 与 Smali",
+    "Databases": "数据库",
+    "Frameworks": "跨平台框架",
+    "Intents & Deep Links": "Intent 与深层链接",
+    "Native Libraries": "原生库",
+    "Network & URLs": "网络与 URL",
+    "Permissions": "权限",
+    "Resources": "资源",
+    "Security Indicators": "安全指标",
+    "Signing & Integrity": "签名与完整性",
+    "Strings & Constants": "字符串与常量"
+  },
+  "diff": {
+    "title": "DexSect 版本差异报告",
+    "hdr_suffix": "版本差异报告",
+    "baseline": "基准版本",
+    "target": "目标版本",
+    "added_items": "新增项",
+    "removed_items": "移除项",
+    "scope_filter": "范围筛选",
+    "search_ph": "搜索新增或移除的结果...",
+    "all_changes": "全部变更 (+ 与 -)",
+    "added_only": "仅新增 (+)",
+    "removed_only": "仅移除 (-)"
   }
 }

@@ -66,7 +66,21 @@
     "class_method": "الكلاس / الدالة",
     "extra_meta": "بيانات إضافية",
     "close_btn": "إغلاق",
-    "quick_id_hint": "تصفية سريعة حسب رقم المعرّف (اضغط للتحديد):"
+    "quick_id_hint": "تصفية سريعة حسب رقم المعرّف (اضغط للتحديد):",
+    "lbl_flags": "الأعلام الأمنية",
+    "no_cert_data": "لا توجد بيانات شهادة",
+    "no_native_so": "لا توجد مكتبات .so أصلية",
+    "none_val": "لا يوجد",
+    "scope_ratio_fmt": "التطبيق {app}% / الطرف الثالث {tp}%",
+    "showing_group_note": "عرض 80 من {n}. بدّل إلى الجدول/البطاقات أو صدّر لرؤية الكل.",
+    "invalid_regex": "تعبير Regex غير صالح",
+    "lbl_unit": "الوحدة",
+    "lbl_scope": "النطاق",
+    "lbl_confidence": "الموثوقية",
+    "lbl_layer": "الطبقة",
+    "lbl_hits": "التكرار",
+    "lbl_class": "الكلاس",
+    "lbl_method": "الدالة"
   },
   "kpis": {
     "total_findings": "إجمالي المكتشفات",
@@ -126,5 +140,18 @@
     "Security Indicators": "المؤشرات الأمنية",
     "Signing & Integrity": "التوقيع والنزاهة",
     "Strings & Constants": "النصوص والثوابت"
+  },
+  "diff": {
+    "title": "تقرير المقارنة الفارق — DexSect",
+    "hdr_suffix": "تقرير المقارنة",
+    "baseline": "الأساس",
+    "target": "الهدف",
+    "added_items": "عناصر مضافة",
+    "removed_items": "عناصر محذوفة",
+    "scope_filter": "فلتر النطاق",
+    "search_ph": "ابحث في التغييرات المضافة أو المحذوفة...",
+    "all_changes": "كل التغييرات (+ و -)",
+    "added_only": "المضاف فقط (+)",
+    "removed_only": "المحذوف فقط (-)"
   }
 }

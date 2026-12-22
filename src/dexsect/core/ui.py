@@ -5,6 +5,7 @@ import shutil
 import sys
 import threading
 import time
+import unicodedata
 import weakref
 from collections import deque
 from typing import Deque, Dict, List, Optional
@@ -19,15 +20,23 @@ ANSI_RE = re.compile(r"(\033\[[0-9;]*m)")
 Colors = BrandColors
 
 
+def _char_display_width(ch: str) -> int:
+    if not ch:
+        return 0
+    if unicodedata.combining(ch) or unicodedata.category(ch) in ("Cf", "Mn", "Me"):
+        return 0
+    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+
+
 def visible_len(text: str) -> int:
-    return len(ANSI_RE.sub("", text))
+    return sum(_char_display_width(ch) for ch in ANSI_RE.sub("", text))
 
 
 def ansi_clip(text: str, max_visible: int) -> str:
     if max_visible <= 0:
         return ""
     tokens = ANSI_RE.split(text)
-    total_vis = sum(len(t) for idx, t in enumerate(tokens) if idx % 2 == 0)
+    total_vis = sum(_char_display_width(ch) for idx, tok in enumerate(tokens) if idx % 2 == 0 for ch in tok)
     if total_vis <= max_visible:
         return text
 
@@ -45,14 +54,15 @@ def ansi_clip(text: str, max_visible: int) -> str:
         if vis >= target:
             truncated = True
             continue
-        take = target - vis
-        if len(tok) <= take:
-            out.append(tok)
-            vis += len(tok)
-        else:
-            out.append(tok[:take])
-            vis += take
-            truncated = True
+        buf: List[str] = []
+        for ch in tok:
+            cw = _char_display_width(ch)
+            if vis + cw > target:
+                truncated = True
+                break
+            buf.append(ch)
+            vis += cw
+        out.append("".join(buf))
 
     if truncated and max_visible >= 3:
         out.append("...")

@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import sys
 import tarfile
 import time
@@ -11,13 +12,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import __version__
-from .core.config import USER_CONFIG_PATH, RunConfig, discover_tools, load_user_config
+from .core.config import RunConfig, discover_tools, get_user_config_path, load_user_config
 from .core.context import PipelineContext, WorkspaceState
 from .core.i18n import available_locales
 from .core.pipeline import UNPACK_PHASE_ORDER, PipelineEngine, build_default_registry, resolve_phases
 from .core.platform_utils import RunsRegistry, detect_os_family, get_config_dir
 from .core.ui import Colors, TerminalDashboard
-from .core.utils import format_duration, safe_slug
+from .core.utils import format_bytes, format_duration, safe_read_zip_bytes, safe_slug
 from .inspectors.custom_rules_inspector import resolve_rule_tokens
 from .parsers.axml import decode_axml_file, is_binary_axml
 from .parsers.bundle import peek_package_identity
@@ -33,7 +34,7 @@ SUBCOMMANDS = {
     "unpack", "run", "decode", "decompile",
     "fingerprint", "framework", "native", "map", "doctor",
     "inspect", "query", "search", "report", "catalog",
-    "help", "runs", "diff", "trace", "explain", "pack",
+    "help", "runs", "diff", "trace", "explain", "pack", "verify-pack", "rm", "gc",
 }
 
 VALUE_FLAGS = {
@@ -41,7 +42,7 @@ VALUE_FLAGS = {
     "--jadx-jobs", "-d", "--max-depth", "--java-xmx",
     "--profile", "--unit", "--id", "--domain", "--layer",
     "--match", "--regex", "--format", "--limit", "--lang",
-    "--timeout", "--scope", "--rules", "--jadx-args", "--confidence",
+    "--timeout", "--scope", "--rules", "--jadx-args", "--confidence", "--keep",
 }
 
 SEQ_DIR_RE = re.compile(r"^(\d+)_")
@@ -178,15 +179,17 @@ def build_parser() -> argparse.ArgumentParser:
 ========================================================================
 HOW DEXSECT WORKS (DEFAULT BEHAVIOR & WORKSPACES)
 ========================================================================
-  1. Default Unpack:
+  1. One-Command Default Showcase (Full Pipeline):
        dexsect app.apk
-     Auto-detects input (.apk/.xapk/.apks/.apkm/.dex/.so/.xml/dir) and
-     unpacks into a sequentially numbered workspace:
+     Auto-detects input, unpacks, runs 153-item catalog inspection
+     with built-in rules, and generates HTML/MD/JSON/SARIF reports in:
        ./dexsect_runs/01_<package>_<version>-<YYYYMMDD>/
 
-  2. Full Pipeline (Unpack + 153-Item Inspect + HTML/MD/JSON/SARIF):
-       dexsect app.apk --inspect --report
-       dexsect app.apk --inspect --report --lang ar --rules builtin
+  2. Focused & Custom Runs:
+       dexsect app.apk --lang ar                  (Full Arabic RTL report)
+       dexsect app.apk --low-mem                  (Mobile/low-RAM preset)
+       dexsect app.apk --unpack-only              (Unpack Stage A only)
+       dexsect app.apk --only decode,native,map   (Selected phases only)
 
   3. Smart Shortcuts (Work From Any Directory via Global Registry):
        dexsect runs              List all workspaces with their IDs (01, 02...)
@@ -259,10 +262,10 @@ MORE DETAILED GUIDES
     for cname in ("unpack", "run"):
         sp = sub.add_parser(
             cname,
-            help="Unpack APK/Bundle/Dir (default when passing a file directly)",
+            help="Full pipeline: unpack, inspect & report APK/Bundle/Dir (default when passing a file directly)",
             epilog=(
                 "Examples:\n"
-                "  dexsect app.apk                                       Unpack only\n"
+                "  dexsect app.apk                                       Full pipeline (unpack + inspect + report)\n"
                 "  dexsect app.apk --inspect --report                    Full pipeline + HTML/MD/JSON/SARIF\n"
                 "  dexsect app.apk --inspect --report --lang ar          Full pipeline + Arabic RTL report\n"
                 "  dexsect app.xapk --low-mem --inspect                  Mobile/low-RAM preset\n"
@@ -274,12 +277,16 @@ MORE DETAILED GUIDES
         sp.add_argument("target", help="APK, XAPK/APKS/APKM, DEX, SO, Bundle, XML, decoded dir, run ID (01/latest), or workspace")
         sp.add_argument("--only", default="", help=f"Comma-separated phases: {','.join(UNPACK_PHASE_ORDER)}")
         sp.add_argument("--skip", default="", help="Skip phases or sub-tasks (smali,res,lang-splits,embedded,debug-info,inventory,disasm,so-strings)")
-        sp.add_argument("--inspect", action="store_true", help="Run 153-item static Catalog Inspection after unpacking")
-        sp.add_argument("--report", action="store_true", help="Generate HTML/MD/JSON/SARIF reports after inspection")
+        sp.add_argument("--unpack-only", action="store_true", help="Only run Stage A unpacking (skip default inspect & reports)")
+        sp.add_argument("--no-inspect", action="store_true", help="Alias for --unpack-only")
+        sp.add_argument("--no-report", action="store_true", help="Run unpack + inspect, skip report generation")
+        sp.add_argument("--no-rules", action="store_true", help="Skip bundled builtin rules during default inspection")
+        sp.add_argument("--inspect", action="store_true", help="Force Stage B 153-item Catalog Inspection")
+        sp.add_argument("--report", action="store_true", help="Force HTML/MD/JSON/SARIF reports after inspection")
         sp.add_argument("--profile", choices=["fast", "standard", "deep"], default="standard", help="Inspection depth profile [default: standard]")
-        sp.add_argument("--deterministic", action="store_true", help="Record forensic reproducibility hash in inspection summary")
-        sp.add_argument("--rules", default="", help="Comma-separated rule packs (or 'builtin', 'builtin:crypto_audit')")
-        sp.add_argument("--lang", default="en", help=f"Report language ({locs}) [default: en]")
+        sp.add_argument("--deterministic", action="store_true", help="Record forensic reproducibility hashes (analysis_hash & output_hash)")
+        sp.add_argument("--rules", default="", help="Comma-separated rule packs (defaults to 'builtin' on full run)")
+        sp.add_argument("--lang", default=None, help=f"Report language ({locs}) [default: config default_lang or en]")
         _add_common_flags(sp)
 
     sp_dec = sub.add_parser(
@@ -370,7 +377,7 @@ MORE DETAILED GUIDES
     sp_ins.add_argument("--report", action="store_true", help="Generate HTML/MD/JSON/SARIF reports afterward")
     sp_ins.add_argument("--deterministic", action="store_true", help="Record forensic reproducibility hash in inspection summary")
     sp_ins.add_argument("--rules", default="", help="Comma-separated rule packs (or 'builtin', 'builtin:crypto_audit')")
-    sp_ins.add_argument("--lang", default="en", help=f"Report language ({locs}) [default: en]")
+    sp_ins.add_argument("--lang", default=None, help=f"Report language ({locs}) [default: config default_lang or en]")
     _add_common_flags(sp_ins)
 
     sp_qry = sub.add_parser(
@@ -395,8 +402,9 @@ MORE DETAILED GUIDES
     sp_qry.add_argument("--layer", default="", help="Filter by layer(s) (manifest,java,smali,dex,native,resources,assets,framework)")
     sp_qry.add_argument("--scope", default="", help="Filter by code scope (app, third_party, boilerplate)")
     sp_qry.add_argument("--confidence", default="", help="Filter by confidence (high, medium, low)")
-    sp_qry.add_argument("--match", default=None, help="Substring / FTS5 filter")
+    sp_qry.add_argument("--match", default=None, help="Substring (LIKE) filter (add --fts for FTS5 token-prefix)")
     sp_qry.add_argument("--regex", default=None, help="Regex filter on value/title/file")
+    sp_qry.add_argument("--fts", action="store_true", help="Use fast SQLite FTS5 token-prefix search for --match")
     sp_qry.add_argument("--unique", action="store_true", help="Deduplicate identical values across any output format")
     sp_qry.add_argument("--format", choices=["table", "values", "json", "jsonl", "csv", "tsv", "md"], default="table", help="Output format [default: table]")
     sp_qry.add_argument("--limit", type=int, default=200, help="Max rows (0 = unlimited) [default: 200]")
@@ -404,7 +412,7 @@ MORE DETAILED GUIDES
 
     sp_src = sub.add_parser(
         "search",
-        help="Fast FTS5 or regex search across all extracted findings or deep strings",
+        help="Substring (LIKE), optional FTS5 (--fts), or regex search across findings or deep strings",
         epilog=(
             "Examples:\n"
             "  dexsect search 01 firebase --scope app\n"
@@ -416,6 +424,7 @@ MORE DETAILED GUIDES
     sp_src.add_argument("target", help="Workspace, run ID (01/latest), or findings.db path")
     sp_src.add_argument("query_text", help="Text or regex pattern to search")
     sp_src.add_argument("--strings", action="store_true", help="Search raw strings_index table (from --profile deep)")
+    sp_src.add_argument("--fts", action="store_true", help="Use fast SQLite FTS5 token-prefix search (default: full substring LIKE)")
     sp_src.add_argument("--regex", action="store_true", help="Interpret query_text as regular expression")
     sp_src.add_argument("--unit", default="", help="Filter by unit ID(s)")
     sp_src.add_argument("--layer", default="", help="Filter by layer(s)")
@@ -442,9 +451,9 @@ MORE DETAILED GUIDES
     sp_rpt.add_argument("--format", choices=["all", "html", "md", "json", "sarif"], default="all", help="Report format [default: all]")
     sp_rpt.add_argument("--include-noise", action="store_true", help="Include XML schema/boilerplate noise in reports")
     sp_rpt.add_argument("--full-json", action="store_true", help="Do not cap sections in ANALYSIS_REPORT.json")
-    sp_rpt.add_argument("--lang", default="en", help=f"HTML report language ({locs}) [default: en]")
+    sp_rpt.add_argument("--lang", default=None, help=f"HTML report language ({locs}) [default: config default_lang or en]")
     sp_rpt.add_argument("--profile", choices=["fast", "standard", "deep"], default="standard", help="Profile if auto-inspect runs")
-    sp_rpt.add_argument("-o", "--output", default=None, help="Custom output folder for reports")
+    sp_rpt.add_argument("-o", "--output", default=None, help="Custom output folder or single file path (when --format != all)")
     sp_rpt.add_argument("-q", "--quiet", action="store_true")
     sp_rpt.add_argument("--no-color", action="store_true")
 
@@ -455,7 +464,7 @@ MORE DETAILED GUIDES
             "Examples:\n"
             "  dexsect diff 01 02\n"
             "  dexsect diff 01 02 --scope app --format md -o diff.md\n"
-            "  dexsect diff 01 02 --format html -o diff_report.html\n"
+            "  dexsect diff 01 02 --format html --lang ar -o diff_report.html\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -463,6 +472,7 @@ MORE DETAILED GUIDES
     sp_diff.add_argument("target", help="Target/newer workspace path, run ID (02), or 'latest'")
     sp_diff.add_argument("--scope", default="", help="Filter diff by scope (app, third_party, boilerplate)")
     sp_diff.add_argument("--format", choices=["table", "md", "json", "html"], default="table")
+    sp_diff.add_argument("--lang", default="en", help=f"HTML diff report language ({locs}) [default: en]")
     sp_diff.add_argument("-o", "--output", default=None, help="Save diff report to file")
 
     sp_trc = sub.add_parser(
@@ -490,6 +500,17 @@ MORE DETAILED GUIDES
     sp_pck.add_argument("-o", "--output", default=None, help="Output archive path")
     sp_pck.add_argument("--format", choices=["zip", "tar.gz"], default="zip")
     sp_pck.add_argument("--minimal", action="store_true", help="Include only workspace.json, reports, analysis DB & logs")
+
+    sp_vpk = sub.add_parser("verify-pack", help="Verify SHA-256 checksums.sha256 integrity inside a packed workspace archive")
+    sp_vpk.add_argument("archive", help="Path to .zip or .tar.gz archive created by dexsect pack")
+
+    sp_rm = sub.add_parser("rm", help="Delete a DexSect workspace and unregister it from runs index")
+    sp_rm.add_argument("target", help="Workspace path, run ID (01), or 'latest'")
+
+    sp_gc = sub.add_parser("gc", help="Prune stale runs index entries, .partial_* dirs, or old workspaces")
+    sp_gc.add_argument("--dry-run", action="store_true", help="Show what would be removed without deleting")
+    sp_gc.add_argument("--partials", action="store_true", help="Delete *.partial_* recovery directories inside workspaces")
+    sp_gc.add_argument("--keep", type=int, default=None, help="Keep only the newest N workspaces in runs_dir")
 
     sp_runs = sub.add_parser(
         "runs",
@@ -538,7 +559,7 @@ DexSect :: Query, Search & Export Guide
 3. Output Formats (--format) & File Export (-o):
      table | values | json | jsonl | csv | tsv | md
 
-4. Fast Full-Text (FTS5) & Regex Search:
+4. Substring (LIKE), Optional FTS5 (--fts) & Regex Search:
      dexsect search 01 firebase --scope app
      dexsect search 01 "AIza|AKIA" --regex --format json -o keys.json
      dexsect search 01 token --strings --unique
@@ -592,7 +613,7 @@ DexSect :: Standalone Single-Artifact Commands
 DexSect :: Version Diff, Trace & Sharing Guide
 ====================================================================
 1. Compare two versions:
-     dexsect diff 01 02 --scope app --format html -o diff_report.html
+     dexsect diff 01 02 --scope app --format html --lang ar -o diff_report.html
 
 2. Cross-layer correlation trace:
      dexsect trace 01 MainActivity
@@ -617,7 +638,7 @@ DexSect :: Bundled & Custom Rule Packs, Config & Locales
      dexsect inspect 01 --rules ./my_rules.json --report
      dexsect query 01 --id CUSTOM-*
 
-3. User Config ({USER_CONFIG_PATH}) & Custom Locales ({locs_dir}):
+3. User Config ({get_user_config_path()}) & Custom Locales ({locs_dir}):
      dexsect report 01 --lang ar
      dexsect report 01 --format sarif -o dexsect.sarif
 ====================================================================
@@ -628,15 +649,18 @@ DexSect :: Bundled & Custom Rule Packs, Config & Locales
         print("""
 DexSect :: Complete End-to-End Cheat Sheet
 ====================================================================
-  dexsect app.apk --inspect --report
-  dexsect app.apk --low-mem --inspect --report --lang ar
-  dexsect inspect 01 --rules builtin --deterministic --report
-  dexsect report 01 --format sarif -o dexsect.sarif
+  dexsect app.apk                                     (One-command full run)
+  dexsect app.apk --low-mem --lang ar                 (Mobile + Arabic RTL)
+  dexsect app.apk --unpack-only                       (Stage A unpack only)
+  dexsect inspect 01 --rules builtin --deterministic  (Reproducible inspect)
+  dexsect report 01 --format sarif -o dexsect.sarif   (Direct SARIF file)
   dexsect query 01 --summary
   dexsect query 01 --id SEC-005 --scope app --confidence high,medium
-  dexsect diff 01 02 --format html -o v1_vs_v2.html
+  dexsect diff 01 02 --format html --lang ar -o v1_vs_v2.html
   dexsect trace 01 MainActivity
   dexsect pack 01 --minimal -o case01_minimal.zip
+  dexsect gc --partials --dry-run
+  dexsect rm 01
 ====================================================================
 """)
         return 0
@@ -650,7 +674,11 @@ def _cmd_explain(args: argparse.Namespace) -> int:
     if not cat_path.is_file():
         print("[ERROR] Catalog not found.", file=sys.stderr)
         return 1
-    items = json.loads(cat_path.read_text(encoding="utf-8")).get("items", [])
+    try:
+        items = json.loads(cat_path.read_text(encoding="utf-8")).get("items", [])
+    except Exception as exc:
+        print(f"[ERROR] Failed to load catalog JSON: {exc}", file=sys.stderr)
+        return 1
     want = args.catalog_id.strip().upper()
     match = next((x for x in items if x["id"].upper() == want), None)
     if not match:
@@ -690,26 +718,229 @@ def _cmd_pack(args: argparse.Namespace, runs_root: Path) -> int:
     out_file.parent.mkdir(parents=True, exist_ok=True)
 
     keep_roots = {"workspace.json", "07_Logs", "08_Inventory", "09_Reports", "10_Analysis"}
+    ws_res = ws.resolve()
     files_to_pack = []
-    for p in sorted(ws.rglob("*")):
-        if not p.is_file():
-            continue
-        rel = p.relative_to(ws)
-        if args.minimal and rel.parts[0] not in keep_roots:
-            continue
-        files_to_pack.append((p, rel))
+    for root, dirs, files in os.walk(ws, followlinks=False):
+        dirs[:] = [d for d in sorted(dirs) if not (Path(root) / d).is_symlink()]
+        for fn in sorted(files):
+            p = Path(root) / fn
+            if p.is_symlink() or not p.is_file():
+                continue
+            try:
+                if not p.resolve().is_relative_to(ws_res):
+                    continue
+            except OSError:
+                continue
+            rel = p.relative_to(ws)
+            if args.minimal and rel.parts[0] not in keep_roots:
+                continue
+            files_to_pack.append((p, rel))
+
+    import hashlib
+    import io
+
+    checksum_lines: List[str] = []
+    for p, rel in files_to_pack:
+        h = hashlib.sha256()
+        with p.open("rb") as fh:
+            while True:
+                chunk = fh.read(256 * 1024)
+                if not chunk:
+                    break
+                h.update(chunk)
+        checksum_lines.append(f"{h.hexdigest()}  {ws.name}/{rel.as_posix()}")
+    checksum_bytes = ("\n".join(checksum_lines) + ("\n" if checksum_lines else "")).encode("utf-8")
 
     if args.format == "tar.gz":
         with tarfile.open(out_file, "w:gz") as tf:
             for p, rel in files_to_pack:
-                tf.add(p, arcname=f"{ws.name}/{rel.as_posix()}")
+                tf.add(p, arcname=f"{ws.name}/{rel.as_posix()}", recursive=False)
+            ti = tarfile.TarInfo(name=f"{ws.name}/checksums.sha256")
+            ti.size = len(checksum_bytes)
+            ti.mtime = int(time.time())
+            tf.addfile(ti, io.BytesIO(checksum_bytes))
     else:
         with zipfile.ZipFile(out_file, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for p, rel in files_to_pack:
                 zf.write(p, arcname=f"{ws.name}/{rel.as_posix()}")
+            zf.writestr(f"{ws.name}/checksums.sha256", checksum_bytes)
 
     sz = out_file.stat().st_size
     print(f"[OK] Packed {len(files_to_pack)} files -> {out_file} ({sz / (1024 * 1024):.2f} MB)")
+    return 0
+
+
+def _cmd_verify_pack(args: argparse.Namespace) -> int:
+    import hashlib
+
+    arch = Path(args.archive).expanduser().resolve()
+    if not arch.is_file() or arch.is_symlink():
+        print(f"[ERROR] Archive not found: {args.archive}", file=sys.stderr)
+        return 1
+
+    max_entry = 512 * 1024 * 1024
+    max_manifest = 16 * 1024 * 1024
+    expected: Dict[str, str] = {}
+    actual: Dict[str, str] = {}
+    manifest_name = ""
+
+    def _safe_arc_name(raw_name: str) -> bool:
+        norm = raw_name.replace("\\", "/")
+        p = Path(norm)
+        return bool(norm) and not p.is_absolute() and ".." not in p.parts
+
+    def _is_root_manifest(norm_name: str) -> bool:
+        parts = Path(norm_name).parts
+        return (len(parts) == 1 and parts[0] == "checksums.sha256") or (
+            len(parts) == 2 and parts[1] == "checksums.sha256"
+        )
+
+    def _hash_stream(fh, entry_name: str) -> str:
+        h = hashlib.sha256()
+        tot = 0
+        while True:
+            chunk = fh.read(256 * 1024)
+            if not chunk:
+                break
+            tot += len(chunk)
+            if tot > max_entry:
+                raise ValueError(f"Archive entry exceeds safe size limit: {entry_name}")
+            h.update(chunk)
+        return h.hexdigest()
+
+    try:
+        low_name = arch.name.lower()
+        if low_name.endswith(".zip") or zipfile.is_zipfile(arch):
+            with zipfile.ZipFile(arch, "r") as zf:
+                infos = [zi for zi in zf.infolist() if not zi.is_dir()]
+                for zi in infos:
+                    nm = zi.filename.replace("\\", "/")
+                    if not _safe_arc_name(nm):
+                        print(f"[FAIL] Unsafe path inside archive: {nm}", file=sys.stderr)
+                        return 1
+                    if _is_root_manifest(nm):
+                        if manifest_name:
+                            print(f"[FAIL] Duplicate checksums.sha256 manifest in {arch.name}", file=sys.stderr)
+                            return 1
+                        manifest_name = nm
+                        raw_m = safe_read_zip_bytes(zf, zi, max_bytes=max_manifest).decode("utf-8", errors="replace")
+                        for ln in raw_m.splitlines():
+                            ln = ln.strip()
+                            if ln and "  " in ln:
+                                dig, rel_p = ln.split("  ", 1)
+                                expected[rel_p.replace("\\", "/")] = dig.lower()
+                    else:
+                        with zf.open(zi, "r") as fh:
+                            actual[nm] = _hash_stream(fh, nm)
+        elif low_name.endswith((".tar.gz", ".tgz")):
+            with tarfile.open(arch, "r:gz") as tf:
+                for ti in tf.getmembers():
+                    if ti.isdir():
+                        continue
+                    nm = ti.name.replace("\\", "/")
+                    if not _safe_arc_name(nm) or ti.issym() or ti.islnk():
+                        print(f"[FAIL] Unsafe member inside tar archive: {nm}", file=sys.stderr)
+                        return 1
+                    fh = tf.extractfile(ti)
+                    if fh is None:
+                        continue
+                    if _is_root_manifest(nm):
+                        if manifest_name:
+                            print(f"[FAIL] Duplicate checksums.sha256 manifest in {arch.name}", file=sys.stderr)
+                            return 1
+                        manifest_name = nm
+                        raw_bytes = fh.read(max_manifest + 1)
+                        if len(raw_bytes) > max_manifest:
+                            raise ValueError(f"Manifest exceeds safe size limit: {nm}")
+                        raw_m = raw_bytes.decode("utf-8", errors="replace")
+                        for ln in raw_m.splitlines():
+                            ln = ln.strip()
+                            if ln and "  " in ln:
+                                dig, rel_p = ln.split("  ", 1)
+                                expected[rel_p.replace("\\", "/")] = dig.lower()
+                    else:
+                        actual[nm] = _hash_stream(fh, nm)
+        else:
+            print(f"[ERROR] Unsupported archive format: {arch.name}", file=sys.stderr)
+            return 1
+    except Exception as exc:
+        print(f"[FAIL] Failed to verify archive '{arch.name}': {exc}", file=sys.stderr)
+        return 1
+
+    if not manifest_name:
+        print(f"[FAIL] Missing checksums.sha256 manifest in {arch.name}", file=sys.stderr)
+        return 1
+
+    mismatched = [k for k, v in expected.items() if k in actual and actual[k] != v]
+    missing = [k for k in expected if k not in actual]
+    extra = [k for k in actual if k not in expected]
+    if mismatched or missing or extra:
+        print(
+            f"[FAIL] Integrity check failed for {arch.name}: "
+            f"mismatched={len(mismatched)}, missing={len(missing)}, extra={len(extra)}",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(f"[OK] Verified {len(expected)} file(s) in {arch.name} (SHA-256 match).")
+    return 0
+
+
+def _cmd_rm(args: argparse.Namespace, runs_root: Path) -> int:
+    ws = _resolve_target_shortcut(args.target, runs_root)
+    if not (ws.is_dir() and not ws.is_symlink() and (ws / "workspace.json").is_file()):
+        print(f"[ERROR] Valid DexSect workspace not found: {args.target}", file=sys.stderr)
+        return 1
+    shutil.rmtree(ws)
+    RunsRegistry().remove(ws)
+    print(f"[OK] Removed workspace: {ws}")
+    return 0
+
+
+def _cmd_gc(args: argparse.Namespace, runs_root: Path) -> int:
+    if args.keep is not None and args.keep < 0:
+        print("[ERROR] --keep must be >= 0", file=sys.stderr)
+        return 1
+    reg = RunsRegistry()
+    pruned = 0
+    if args.dry_run:
+        raw = reg._load()
+        pruned = sum(
+            1 for e in raw
+            if not (Path(e.get("path", "")).is_dir() and (Path(e.get("path", "")) / "workspace.json").is_file())
+        )
+    else:
+        pruned = reg.prune_missing()
+
+    partials_removed = 0
+    if args.partials and runs_root.is_dir():
+        for ws in sorted(runs_root.iterdir()):
+            if not ws.is_dir() or ws.is_symlink() or not (ws / "workspace.json").is_file():
+                continue
+            for root, dirs, _files in os.walk(ws, followlinks=False):
+                for d in list(dirs):
+                    if ".partial_" in d:
+                        dp = Path(root) / d
+                        if not dp.is_symlink():
+                            partials_removed += 1
+                            if not args.dry_run:
+                                shutil.rmtree(dp, ignore_errors=True)
+                        dirs.remove(d)
+
+    ws_removed = 0
+    if args.keep is not None:
+        all_runs = [r for r in reg.list_runs(runs_root) if Path(r["path"]).is_dir()]
+        stale = all_runs[args.keep:]
+        for r in stale:
+            wp = Path(r["path"])
+            if wp.is_dir() and not wp.is_symlink() and (wp / "workspace.json").is_file():
+                ws_removed += 1
+                if not args.dry_run:
+                    shutil.rmtree(wp, ignore_errors=True)
+                    reg.remove(wp)
+
+    tag = "[DRY-RUN] " if args.dry_run else "[OK] "
+    print(f"{tag}GC summary: stale_index={pruned}, partial_dirs={partials_removed}, old_workspaces={ws_removed}")
     return 0
 
 
@@ -736,11 +967,12 @@ def _cmd_runs(args: argparse.Namespace, runs_root: Path) -> int:
 def _cmd_doctor() -> int:
     prefs = load_user_config()
     tools = discover_tools(prefs)
+    cfg_p = get_user_config_path()
     print(f"DexSect v{__version__} :: System & Tools Diagnostic")
     print("=" * 68)
     print(f"Python      : {sys.version.split()[0]} ({sys.executable})")
     print(f"OS Family   : {detect_os_family()} ({os.uname().sysname} {os.uname().machine})" if hasattr(os, "uname") else f"OS Family   : {detect_os_family()}")
-    print(f"User Config : {USER_CONFIG_PATH} ({'found' if USER_CONFIG_PATH.is_file() else 'not set'})")
+    print(f"User Config : {cfg_p} ({'found' if cfg_p.is_file() else 'not set'})")
     print(f"Locales     : {', '.join(available_locales())}")
     print("-" * 68)
     print(f"{'Tool':<18} {'Status':<10} {'Required For':<24} {'Version / Hint'}")
@@ -760,7 +992,11 @@ def _cmd_catalog(args: argparse.Namespace) -> int:
     if not cat_path.is_file():
         print(f"[ERROR] Catalog file not found: {cat_path}", file=sys.stderr)
         return 1
-    data = json.loads(cat_path.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(cat_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        print(f"[ERROR] Failed to parse catalog JSON: {exc}", file=sys.stderr)
+        return 1
     items = data.get("items", [])
 
     if args.domain:
@@ -793,6 +1029,9 @@ def _resolve_db_path(target: Path) -> Optional[Path]:
 
 
 def _cmd_query(args: argparse.Namespace, runs_root: Path) -> int:
+    if args.limit < 0:
+        print("[ERROR] --limit must be >= 0", file=sys.stderr)
+        return 1
     target = _resolve_target_shortcut(args.target, runs_root)
     db_path = _resolve_db_path(target)
     if not db_path:
@@ -841,6 +1080,7 @@ def _cmd_query(args: argparse.Namespace, runs_root: Path) -> int:
                 regex_pattern=args.regex,
                 limit=lim,
                 unique_only=args.unique,
+                use_fts=bool(getattr(args, "fts", False)),
             )
         except re.error as exc:
             print(f"[ERROR] Invalid regex pattern: {exc}", file=sys.stderr)
@@ -861,6 +1101,9 @@ def _cmd_query(args: argparse.Namespace, runs_root: Path) -> int:
 
 
 def _cmd_search(args: argparse.Namespace, runs_root: Path) -> int:
+    if args.limit < 0:
+        print("[ERROR] --limit must be >= 0", file=sys.stderr)
+        return 1
     target = _resolve_target_shortcut(args.target, runs_root)
     db_path = _resolve_db_path(target)
     if not db_path:
@@ -884,6 +1127,7 @@ def _cmd_search(args: argparse.Namespace, runs_root: Path) -> int:
                     layers=lyrs or None,
                     limit=lim,
                     unique_only=args.unique,
+                    use_fts=bool(getattr(args, "fts", False)),
                 )
                 for r in rows:
                     r.setdefault("catalog_id", "STR-001")
@@ -901,6 +1145,7 @@ def _cmd_search(args: argparse.Namespace, runs_root: Path) -> int:
                     regex_pattern=args.query_text if args.regex else None,
                     limit=lim,
                     unique_only=args.unique,
+                    use_fts=bool(getattr(args, "fts", False)),
                 )
         except re.error as exc:
             print(f"[ERROR] Invalid regex pattern: {exc}", file=sys.stderr)
@@ -927,9 +1172,12 @@ def _cmd_diff(args: argparse.Namespace, runs_root: Path) -> int:
         if not (w.is_dir() and (w / "10_Analysis" / "findings.db").is_file()):
             print(f"[ERROR] Inspected workspace (with findings.db) not found: {w}", file=sys.stderr)
             return 1
+    lang = getattr(args, "lang", "en")
+    if args.format == "html":
+        _warn_unknown_locale(lang, False)
     scps = [s.strip() for s in args.scope.split(",") if s.strip()] or None
     diff_data = DiffPlugin().compare(ws1, ws2, scope_filter=scps)
-    rendered = format_diff_output(diff_data, args.format)
+    rendered = format_diff_output(diff_data, args.format, lang=lang)
     if args.output:
         op = Path(args.output).expanduser().resolve()
         op.parent.mkdir(parents=True, exist_ok=True)
@@ -941,6 +1189,9 @@ def _cmd_diff(args: argparse.Namespace, runs_root: Path) -> int:
 
 
 def _cmd_trace(args: argparse.Namespace, runs_root: Path) -> int:
+    if args.limit <= 0:
+        print("[ERROR] --limit must be > 0", file=sys.stderr)
+        return 1
     ws = _resolve_target_shortcut(args.target, runs_root)
     if not (ws.is_dir() and (ws / "10_Analysis" / "findings.db").is_file()):
         print(f"[ERROR] Inspected workspace (with findings.db) not found: {ws}", file=sys.stderr)
@@ -981,16 +1232,104 @@ def _resolve_output_dir(target: Path, explicit_out: Optional[str], runs_root: Pa
     if target.is_dir() and (target / "workspace.json").is_file():
         return target
     if resume:
-        pkg, _ = peek_package_identity(target)
+        pkg, ver = peek_package_identity(target)
         pkg_slug = safe_slug(pkg, max_len=64, fallback=safe_slug(target.stem))
         slug_rx = re.compile(rf"^\d+_{re.escape(pkg_slug)}(?:_|-|$)")
-        for r in RunsRegistry().list_runs(runs_root):
+        runs = [r for r in RunsRegistry().list_runs(runs_root) if Path(r["path"]).is_dir()]
+        target_str = str(target)
+        for r in runs:
+            if r.get("target") == target_str:
+                return Path(r["path"])
+        if pkg:
+            for r in runs:
+                if r.get("package") == pkg and (not ver or r.get("version") == ver):
+                    return Path(r["path"])
+            for r in runs:
+                if r.get("package") == pkg:
+                    return Path(r["path"])
+        for r in runs:
             rp = Path(r["path"])
-            if not rp.is_dir():
-                continue
-            if slug_rx.match(rp.name) or (pkg and r.get("package") == pkg) or r.get("target") == str(target):
+            if slug_rx.match(rp.name):
                 return rp
     return _build_numbered_run_dir(target, runs_root)
+
+
+def _resolve_default_pipeline_actions(args: argparse.Namespace) -> tuple:
+    """Return (run_inspect, run_report, default_to_builtin_rules) for unpack/run."""
+    is_unpack_cmd = getattr(args, "command", "") in ("unpack", "run")
+    has_only = bool((getattr(args, "only", "") or "").strip())
+    unpack_only = bool(getattr(args, "unpack_only", False)) or bool(getattr(args, "no_inspect", False))
+    explicit_inspect = bool(getattr(args, "inspect", False))
+    explicit_report = bool(getattr(args, "report", False))
+    no_report = bool(getattr(args, "no_report", False))
+    no_rules = bool(getattr(args, "no_rules", False))
+    raw_rules = (getattr(args, "rules", "") or "").strip()
+
+    if unpack_only:
+        return False, False, False
+    if explicit_report:
+        run_ins, run_rpt = True, True
+    elif explicit_inspect:
+        run_ins, run_rpt = True, False
+    elif is_unpack_cmd and not has_only:
+        run_ins, run_rpt = True, (not no_report)
+    else:
+        return False, False, False
+
+    use_builtin = (
+        run_ins
+        and (not raw_rules)
+        and (not no_rules)
+        and is_unpack_cmd
+        and (not has_only or explicit_inspect or explicit_report)
+    )
+    return run_ins, run_rpt, use_builtin
+
+
+def _gather_summary_highlights(state: WorkspaceState) -> Dict[str, Any]:
+    info: Dict[str, Any] = {}
+    units = state.get_units()
+    if units:
+        info["units_count"] = len(units)
+        stacks = list(dict.fromkeys(u.primary_stack for u in units if u.primary_stack))
+        info["stack"] = " | ".join(stacks[:2]) if stacks else "-"
+        info["total_files"] = sum(int(u.metrics.get("files_count", 0) or 0) for u in units)
+        info["total_bytes"] = sum(int(u.metrics.get("bytes_total", 0) or 0) for u in units)
+        info["total_java"] = sum(int(u.metrics.get("java_files", 0) or 0) for u in units)
+    db_p = state.root / "10_Analysis" / "findings.db"
+    if db_p.is_file():
+        try:
+            db = FindingsDB(db_p, read_only=True)
+            try:
+                def _first(cid: str) -> str:
+                    r = db.query_findings(catalog_ids=[cid], limit=1)
+                    return r[0]["value"] if r else "-"
+
+                info["package"] = _first("APP-001")
+                vname, vcode = _first("APP-003"), _first("APP-004")
+                info["version"] = f"{vname} ({vcode})" if vcode != "-" else vname
+                info["sdk"] = f"{_first('APP-005')} -> {_first('APP-006')}"
+                info["scopes"] = db.counts_by_scope()
+                unp_rows = db.query_findings(catalog_ids=["SEC-008"], unique_only=True, limit=500)
+                if not unp_rows:
+                    unp_rows = db.query_findings(catalog_ids=["ACT-005"], unique_only=True, limit=500)
+                info["unprotected"] = len(unp_rows)
+                info["secrets"] = len(db.query_findings(catalog_ids=["CFG-004", "CFG-005"], unique_only=True, limit=500))
+                info["domains"] = db.count_distinct_values("NET-001", include_noise=False)
+                info["jni"] = len(db.query_findings(catalog_ids=["NAT-005"], limit=500))
+                info["custom_hits"] = len(db.query_findings(catalog_ids=["CUSTOM-*"], limit=500))
+                cov = db.coverage_summary()
+                info["coverage_events"] = cov["total_events"]
+                info["coverage_dropped"] = cov["total_dropped"]
+                info["debug_cert"] = any(
+                    str(r.get("value", "")).lower() == "true"
+                    for r in db.query_findings(catalog_ids=["SIG-006"], limit=20)
+                )
+            finally:
+                db.close()
+        except Exception:
+            pass
+    return info
 
 
 def _print_clean_summary(
@@ -1002,60 +1341,147 @@ def _print_clean_summary(
     no_color: bool,
 ) -> None:
     c = Colors(enabled=sys.stdout.isatty() and not os.environ.get("NO_COLOR") and not no_color)
+    use_utf8 = bool(sys.stdout.encoding and "utf" in sys.stdout.encoding.lower())
+    cols = shutil.get_terminal_size((76, 24)).columns
+    w = max(52, min(cols - 2, 74))
+
     ws_short = _short_path(state.root)
     m = SEQ_DIR_RE.match(state.root.name)
     ws_ref = m.group(1) if m else str(state.root)
+    hi = _gather_summary_highlights(state)
+
+    any_failed = any(p.status == "FAILED" for p in (results or {}).values()) or (
+        bool(ins_res) and ins_res.get("status") == "FAILED"
+    )
+    overall_lbl = "FAILED" if any_failed else "COMPLETED"
+    overall_col = c.ERR if any_failed else c.OK
+
+    tl, tr, bl, br, hz, vt, sep_ch = (
+        ("╭", "╮", "╰", "╯", "─", "│", "─") if use_utf8 else ("+", "+", "+", "+", "-", "|", "-")
+    )
+    ok_ico, fail_ico, warn_ico = ("✓", "✗", "!") if use_utf8 else ("+", "x", "!")
 
     print("")
-    print(f"{c.CRIMSON}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{c.RESET}")
-    print(f"{c.CRIMSON}◆ {c.ORANGE}{c.BOLD}Dex{c.CREAM}{c.BOLD}Sect{c.RESET} {c.MUTED}v{__version__}{c.RESET}  {c.CRIMSON}│{c.RESET}  {c.OK}Completed in {format_duration(elapsed)}{c.RESET}")
-    print(f"{c.CRIMSON}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{c.RESET}")
-    print(f"{c.MUTED}Workspace :{c.RESET} {c.CREAM}{ws_short}{c.RESET}")
+    print(f"{c.CRIMSON}{tl}{hz * (w - 2)}{tr}{c.RESET}")
+    head_suffix = " · Summary" if w < 60 else " · Run Summary"
+    head_left = f" ◆ DexSect v{__version__}{head_suffix}"
+    head_right = f"[{overall_lbl}] {format_duration(elapsed)} "
+    gap = max(1, (w - 2) - len(head_left) - len(head_right))
+    print(
+        f"{c.CRIMSON}{vt}{c.RESET} {c.CRIMSON}◆ {c.ORANGE}{c.BOLD}Dex{c.CREAM}{c.BOLD}Sect{c.RESET} "
+        f"{c.MUTED}v{__version__}{head_suffix}{c.RESET}{' ' * gap}"
+        f"{overall_col}{c.BOLD}[{overall_lbl}]{c.RESET} {c.CREAM}{format_duration(elapsed)}{c.RESET} {c.CRIMSON}{vt}{c.RESET}"
+    )
+    print(f"{c.CRIMSON}{bl}{hz * (w - 2)}{br}{c.RESET}")
 
-    if results:
-        print(f"\n{c.ORANGE}{c.BOLD}Pipeline Summary:{c.RESET}")
-        for pname, pres in results.items():
-            col = c.OK if pres.status == "COMPLETED" else (c.ERR if pres.status == "FAILED" else c.WARN)
-            extra = ""
+    # 1. Target & Identity Overview
+    tgt_name = Path(str(state.data.get("target_input") or state.root.name)).name
+    kind = state.data.get("input_kind") or "WORKSPACE"
+    print(f"  {c.MUTED}{'Target':<11}:{c.RESET} {c.CREAM}{tgt_name}{c.RESET} {c.MUTED}({kind}){c.RESET}")
+    print(f"  {c.MUTED}{'Workspace':<11}:{c.RESET} {c.CREAM}{ws_short}{c.RESET}  {c.ORANGE}[ID: {ws_ref}]{c.RESET}")
+    if hi.get("package") and hi["package"] != "-":
+        print(
+            f"  {c.MUTED}{'Identity':<11}:{c.RESET} {c.CREAM}{hi['package']}{c.RESET}  "
+            f"{c.MUTED}v{hi.get('version', '-')} · SDK {hi.get('sdk', '-')}{c.RESET}"
+        )
+    if hi.get("stack") and hi["stack"] != "-":
+        print(f"  {c.MUTED}{'Stack':<11}:{c.RESET} {c.INFO}{hi['stack']}{c.RESET}")
+
+    # 2. Execution Stages Table
+    if results or ins_res:
+        print(f"\n  {c.ORANGE}{c.BOLD}Execution Stages{c.RESET}")
+        print(f"  {c.CRIMSON}{sep_ch * (w - 4)}{c.RESET}")
+        for pname, pres in (results or {}).items():
+            st = pres.status
+            ico, scol = (ok_ico, c.OK) if st == "COMPLETED" else ((fail_ico, c.ERR) if st == "FAILED" else (warn_ico, c.WARN))
+            metric = ""
             if pname == "decode" and pres.details:
-                extra = f"({pres.details.get('files_indexed', 0)} files)"
+                metric = f"{pres.details.get('files_indexed', 0):,} files ({format_bytes(pres.details.get('bytes_indexed', 0))})"
             elif pname == "decompile" and pres.details:
-                extra = f"({pres.details.get('java_files', 0)} java files)"
+                metric = f"{pres.details.get('java_files', 0):,} java/kt files"
+            elif pname == "fingerprint":
+                metric = f"{hi.get('units_count', 1)} unit(s)"
             elif pname == "native" and pres.details:
-                extra = f"({pres.details.get('libs_processed', 0)} libs, {pres.details.get('total_jni_symbols', 0)} JNI)"
-            print(f"  - {pname:<12} {col}{pres.status:<11}{c.RESET} {format_duration(pres.duration_sec)} {c.MUTED}{extra}{c.RESET}")
+                metric = f"{pres.details.get('libs_processed', 0)} .so · {pres.details.get('total_jni_symbols', 0)} JNI"
+            elif pname == "frameworks" and pres.details:
+                metric = f"{pres.details.get('succeeded', 0)} unpacked"
+            elif pname == "map":
+                metric = "UNPACK_MAP.txt / .md"
+            print(f"  {scol}{ico}{c.RESET} {c.CREAM}{pname:<12}{c.RESET} {scol}{st:<11}{c.RESET} {c.MUTED}{format_duration(pres.duration_sec):<9}{c.RESET} {metric}")
 
-    if ins_res:
-        tot_f = sum(ins_res["counts_by_domain"].values())
-        dom_n = len(ins_res["counts_by_domain"])
-        ah = str(ins_res.get("analysis_hash", ""))[:12]
-        print(f"  - {'inspect':<12} {c.OK}{'COMPLETED':<11}{c.RESET} {ins_res['duration_sec']}s {c.MUTED}({tot_f} findings, {dom_n} domains, hash={ah}){c.RESET}")
+        if ins_res:
+            st = ins_res.get("status", "COMPLETED")
+            ico, scol = (ok_ico, c.OK) if st == "COMPLETED" else ((fail_ico, c.ERR) if st == "FAILED" else (warn_ico, c.WARN))
+            tot_f = sum(ins_res.get("counts_by_domain", {}).values())
+            dom_n = len(ins_res.get("counts_by_domain", {}))
+            ah = str(ins_res.get("analysis_hash", ""))[:10]
+            print(f"  {scol}{ico}{c.RESET} {c.CREAM}{'inspect':<12}{c.RESET} {scol}{st:<11}{c.RESET} {c.MUTED}{ins_res.get('duration_sec', 0):<6}s   {c.RESET}{tot_f:,} findings · {dom_n} domains · #{ah}")
 
-    print(f"\n{c.ORANGE}{c.BOLD}Key Outputs:{c.RESET}")
+        if rpt_res:
+            print(f"  {c.OK}{ok_ico}{c.RESET} {c.CREAM}{'report':<12}{c.RESET} {c.OK}{'COMPLETED':<11}{c.RESET} {c.MUTED}{rpt_res.get('duration_sec', 0):<6}s   {c.RESET}{len(rpt_res.get('files', {}))} file(s) ({rpt_res.get('lang', 'en').upper()})")
+
+    # 3. Analysis Highlights (when findings.db exists)
+    if hi.get("scopes") is not None:
+        sc = hi["scopes"]
+        unp = hi.get("unprotected", 0)
+        sec_n = hi.get("secrets", 0)
+        unp_col = c.WARN if unp > 0 else c.OK
+        sec_col = c.WARN if sec_n > 0 else c.OK
+        dbg_col = c.ERR if hi.get("debug_cert") else c.OK
+        dbg_txt = "YES (Debug/TestKey)" if hi.get("debug_cert") else "Release Cert"
+
+        print(f"\n  {c.ORANGE}{c.BOLD}Analysis Highlights{c.RESET}")
+        print(f"  {c.CRIMSON}{sep_ch * (w - 4)}{c.RESET}")
+        print(
+            f"  {c.MUTED}Scope Split     :{c.RESET} "
+            f"{c.OK}app={sc.get('app', 0):,}{c.RESET} · "
+            f"{c.INFO}3rd_party={sc.get('third_party', 0):,}{c.RESET} · "
+            f"{c.MUTED}boilerplate={sc.get('boilerplate', 0):,}{c.RESET}"
+        )
+        print(
+            f"  {c.MUTED}Attack Surface  :{c.RESET} "
+            f"Unprotected Exported={unp_col}{unp}{c.RESET} · "
+            f"Signing={dbg_col}{dbg_txt}{c.RESET}"
+        )
+        extra_bits = [
+            f"Domains={c.CREAM}{hi.get('domains', 0)}{c.RESET}",
+            f"Secrets={sec_col}{sec_n}{c.RESET}",
+            f"JNI={c.CREAM}{hi.get('jni', 0)}{c.RESET}",
+        ]
+        if hi.get("custom_hits", 0) > 0:
+            extra_bits.append(f"CustomRules={c.WARN}{hi['custom_hits']}{c.RESET}")
+        print(f"  {c.MUTED}Intelligence    :{c.RESET} " + " · ".join(extra_bits))
+        if hi.get("coverage_events", 0) > 0:
+            print(f"  {c.MUTED}Coverage Ledger :{c.RESET} {c.WARN}{hi['coverage_events']} cap/skip event(s) (dropped={hi.get('coverage_dropped', 0):,}){c.RESET}")
+
+    # 4. Key Output Artifacts
+    print(f"\n  {c.ORANGE}{c.BOLD}Output Artifacts{c.RESET}")
+    print(f"  {c.CRIMSON}{sep_ch * (w - 4)}{c.RESET}")
     if (state.report_dir / "UNPACK_MAP.txt").is_file():
-        print(f"  * Unpack Map  : {_short_path(state.report_dir / 'UNPACK_MAP.txt', state.root)}")
+        print(f"  {c.MUTED}*{c.RESET} {'Unpack Map':<13}: {c.CREAM}{_short_path(state.report_dir / 'UNPACK_MAP.txt', state.root)}{c.RESET}")
     if (state.root / "10_Analysis" / "findings.db").is_file():
-        print("  * Findings DB : 10_Analysis/findings.db")
+        print(f"  {c.MUTED}*{c.RESET} {'Findings DB':<13}: {c.CREAM}10_Analysis/findings.db{c.RESET}")
     if rpt_res:
         for k, p in rpt_res["files"].items():
-            print(f"  * Report {k.upper():<5}: {_short_path(Path(p), state.root)}")
+            print(f"  {c.MUTED}*{c.RESET} {f'Report {k.upper()}':<13}: {c.CREAM}{_short_path(Path(p), state.root)}{c.RESET}")
 
     err_cnt = len(state.data.get("errors", []))
     if err_cnt:
-        print(f"  * {c.WARN}Warnings/Errs: {err_cnt} logged -> 07_Logs/errors.log{c.RESET}")
+        print(f"  {c.WARN}! {'Warnings':<13}: {err_cnt} logged -> 07_Logs/errors.log{c.RESET}")
 
-    print(f"\n{c.ORANGE}{c.BOLD}Next Steps:{c.RESET}")
+    # 5. Next Commands
+    print(f"\n  {c.ORANGE}{c.BOLD}Next Steps{c.RESET}")
+    print(f"  {c.CRIMSON}{sep_ch * (w - 4)}{c.RESET}")
     if ins_res or (state.root / "10_Analysis" / "findings.db").is_file():
-        print(f"  dexsect query {ws_ref} --summary")
-        print(f"  dexsect query {ws_ref} --id ACT-005,NET-001 --scope app --format table")
-        print(f"  dexsect search {ws_ref} <keyword>")
-        print(f"  dexsect trace {ws_ref} <class_or_lib>")
+        print(f"  {c.MUTED}${c.RESET} dexsect query {ws_ref} --summary")
+        print(f"  {c.MUTED}${c.RESET} dexsect query {ws_ref} --id ACT-005,NET-001 --scope app --format table")
+        print(f"  {c.MUTED}${c.RESET} dexsect trace {ws_ref} <class_or_lib>")
         if not rpt_res:
-            print(f"  dexsect report {ws_ref} --lang ar")
+            print(f"  {c.MUTED}${c.RESET} dexsect report {ws_ref} --lang ar")
     else:
-        print(f"  dexsect inspect {ws_ref} --report")
-        print(f"  cat {ws_short}/09_Reports/UNPACK_MAP.txt")
-    print(f"{c.CRIMSON}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{c.RESET}")
+        print(f"  {c.MUTED}${c.RESET} dexsect inspect {ws_ref} --report")
+        print(f"  {c.MUTED}${c.RESET} cat {ws_short}/09_Reports/UNPACK_MAP.txt")
+    print(f"{c.CRIMSON}{hz * w}{c.RESET}\n")
 
 
 def _main_impl(argv: Optional[List[str]] = None) -> int:
@@ -1089,6 +1515,12 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
         return _cmd_runs(args, runs_root)
     if args.command == "pack":
         return _cmd_pack(args, runs_root)
+    if args.command == "verify-pack":
+        return _cmd_verify_pack(args)
+    if args.command == "rm":
+        return _cmd_rm(args, runs_root)
+    if args.command == "gc":
+        return _cmd_gc(args, runs_root)
     if args.command == "query":
         return _cmd_query(args, runs_root)
     if args.command == "search":
@@ -1106,24 +1538,26 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
     if args.command in ("decode", "unpack", "run") and target.is_file() and target.suffix.lower() == ".xml":
         return _handle_binary_xml(target, getattr(args, "output", None))
 
-    tools = discover_tools(prefs)
+    tools: Dict[str, Any] = {}
 
     if args.command == "map":
         if not target.is_dir() or not (target / "workspace.json").is_file():
             print(f"[ERROR] Valid DexSect workspace not found at: {target}", file=sys.stderr)
             return 1
+        t0_map = time.time()
         cfg = RunConfig(target_path=target, output_dir=target, only_phases=["map"], quiet=args.quiet, no_color=args.no_color, tools=tools, user_prefs=prefs)
         rc, state, results = PipelineEngine(build_default_registry()).execute(cfg, ["map"])
         _register_workspace_run(state)
         if not args.quiet:
-            _print_clean_summary(state, results, None, None, 0.0, args.no_color)
+            _print_clean_summary(state, results, None, None, time.time() - t0_map, args.no_color)
         return rc
 
     if args.command == "report":
         if not target.is_dir() or not (target / "workspace.json").is_file():
             print(f"[ERROR] Valid DexSect workspace not found at: {target}", file=sys.stderr)
             return 1
-        _warn_unknown_locale(args.lang, args.quiet)
+        eff_lang = args.lang or prefs.get("default_lang", "en")
+        _warn_unknown_locale(eff_lang, args.quiet)
         state = WorkspaceState(root=target)
         state.load()
         cfg = RunConfig(target_path=target, output_dir=target, quiet=args.quiet, no_color=args.no_color, tools=tools, user_prefs=prefs)
@@ -1132,9 +1566,21 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
         ins_res = None
         if not (target / "10_Analysis" / "findings.db").is_file():
             ins_res = InspectPlugin().execute(ctx, profile=args.profile)
-        custom_out = Path(args.output).expanduser().resolve() if args.output else None
+            if ins_res.get("status") == "FAILED":
+                _register_workspace_run(state)
+                if not args.quiet:
+                    _print_clean_summary(state, {}, ins_res, None, ins_res.get("duration_sec", 0.0), args.no_color)
+                return 1
+        custom_out_dir = None
+        custom_out_file = None
+        if args.output:
+            cand_out = Path(args.output).expanduser().resolve()
+            if args.format != "all" and not cand_out.is_dir() and cand_out.suffix.lower() == f".{args.format}":
+                custom_out_file = cand_out
+            else:
+                custom_out_dir = cand_out
         rpt_res = ReportPlugin().execute(
-            ctx, formats=[args.format], out_dir=custom_out, lang=args.lang,
+            ctx, formats=[args.format], out_dir=custom_out_dir, out_file=custom_out_file, lang=eff_lang,
             include_noise=args.include_noise, full_json=args.full_json,
         )
         _register_workspace_run(state)
@@ -1143,8 +1589,9 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
         return 0
 
     if args.command == "inspect":
+        eff_ins_lang = args.lang or prefs.get("default_lang", "en")
         if args.report:
-            _warn_unknown_locale(args.lang, args.quiet)
+            _warn_unknown_locale(eff_ins_lang, args.quiet)
         output_dir = _resolve_output_dir(target, args.output, runs_root, getattr(args, "resume", False))
         is_ws = target.is_dir() and (target / "workspace.json").is_file()
         state = WorkspaceState(root=output_dir, target_input=str(target))
@@ -1155,18 +1602,28 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
             state.load()
         else:
             if target.is_file() and target.suffix.lower() in (".apk", ".xapk", ".apks", ".apkm", ".zip"):
-                cfg_u = RunConfig(
-                    target_path=target, output_dir=output_dir,
-                    jobs=args.jobs or (1 if low_mem else prefs.get("jobs", 2)),
-                    jadx_jobs=args.jadx_jobs or (1 if low_mem else prefs.get("jadx_jobs", 2)),
-                    max_depth=args.max_depth or prefs.get("max_depth", 10),
-                    timeout_sec=args.timeout or prefs.get("timeout_sec", 1800),
-                    java_xmx=args.java_xmx or ("1024m" if low_mem else prefs.get("java_xmx")),
-                    resume=args.resume, deobf=args.deobf, jadx_with_res=args.jadx_with_res,
-                    jadx_args=shlex.split(getattr(args, "jadx_args", "") or ""),
-                    all_so=args.all_so, quiet=args.quiet, no_color=args.no_color,
-                    tools=tools, user_prefs=prefs,
-                )
+                tools = discover_tools(prefs)
+                eff_max_depth = args.max_depth if args.max_depth is not None else prefs.get("max_depth", 10)
+                eff_timeout = args.timeout if args.timeout is not None else prefs.get("timeout_sec", 1800)
+                if eff_max_depth < 0 or eff_timeout < 0:
+                    print("[ERROR] --max-depth and --timeout must be >= 0", file=sys.stderr)
+                    return 1
+                try:
+                    cfg_u = RunConfig(
+                        target_path=target, output_dir=output_dir,
+                        jobs=args.jobs if args.jobs is not None else (1 if low_mem else prefs.get("jobs", 2)),
+                        jadx_jobs=args.jadx_jobs if args.jadx_jobs is not None else (1 if low_mem else prefs.get("jadx_jobs", 2)),
+                        max_depth=eff_max_depth,
+                        timeout_sec=eff_timeout,
+                        java_xmx=args.java_xmx or ("1024m" if low_mem else prefs.get("java_xmx")),
+                        resume=args.resume, deobf=args.deobf, jadx_with_res=args.jadx_with_res,
+                        jadx_args=shlex.split(getattr(args, "jadx_args", "") or ""),
+                        all_so=args.all_so, quiet=args.quiet, no_color=args.no_color,
+                        tools=tools, user_prefs=prefs,
+                    )
+                except ValueError as exc:
+                    print(f"[ERROR] {exc}", file=sys.stderr)
+                    return 1
                 if low_mem:
                     cfg_u.skip_items.update(["lang-splits", "so-strings"])
                 phases = resolve_phases(cfg_u, target, state)
@@ -1186,20 +1643,25 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
             ctx = PipelineContext(cfg=cfg, state=state, ui=ui)
             only_set = {x.strip().lower() for x in args.only.split(",") if x.strip()}
             skip_set = {x.strip().lower() for x in args.skip.split(",") if x.strip()}
-            r_paths = resolve_rule_tokens([x for x in getattr(args, "rules", "").split(",") if x.strip()])
+            missing_rules: List[str] = []
+            r_paths = resolve_rule_tokens([x for x in getattr(args, "rules", "").split(",") if x.strip()], missing_out=missing_rules)
+            for mr in missing_rules:
+                warn_m = f"Rule pack not found: {mr}"
+                state.record_error("inspect", "custom_rules", warn_m)
+                ui.push_event("WARN", warn_m)
             ins_res = InspectPlugin().execute(
                 ctx, profile=args.profile, only_filters=only_set, skip_filters=skip_set,
                 unit_filter=args.unit, rule_paths=r_paths, deterministic=getattr(args, "deterministic", False),
             )
-            if args.report:
-                rpt_res = ReportPlugin().execute(ctx, formats=["all"], lang=args.lang)
+            if args.report and ins_res.get("status") != "FAILED":
+                rpt_res = ReportPlugin().execute(ctx, formats=["all"], lang=eff_ins_lang)
         finally:
             ui.stop()
 
         _register_workspace_run(state)
         if not args.quiet:
             _print_clean_summary(state, unpack_results, ins_res, rpt_res, time.time() - t0, args.no_color)
-        return 0
+        return 1 if ins_res.get("status") == "FAILED" else 0
 
     resume = getattr(args, "resume", False)
     explicit_out = getattr(args, "output", None)
@@ -1237,45 +1699,62 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
         print(f"[ERROR] Unknown phase(s): {', '.join(invalid_only)}", file=sys.stderr)
         return 1
 
-    cfg = RunConfig(
-        target_path=target,
-        output_dir=output_dir,
-        only_phases=only_phases,
-        skip_items=skip_items,
-        jobs=getattr(args, "jobs", None) or (1 if low_mem else prefs.get("jobs", 2)),
-        jadx_jobs=getattr(args, "jadx_jobs", None) or (1 if low_mem else prefs.get("jadx_jobs", 2)),
-        max_depth=getattr(args, "max_depth", None) or prefs.get("max_depth", 10),
-        timeout_sec=getattr(args, "timeout", None) or prefs.get("timeout_sec", 1800),
-        java_xmx=getattr(args, "java_xmx", None) or ("1024m" if low_mem else prefs.get("java_xmx")),
-        resume=resume,
-        deobf=getattr(args, "deobf", False),
-        jadx_with_res=getattr(args, "jadx_with_res", False),
-        jadx_args=shlex.split(getattr(args, "jadx_args", "") or ""),
-        all_so=getattr(args, "all_so", False),
-        quiet=getattr(args, "quiet", False),
-        no_color=getattr(args, "no_color", False),
-        tools=tools,
-        user_prefs=prefs,
-    )
+    raw_jobs = getattr(args, "jobs", None)
+    raw_jjobs = getattr(args, "jadx_jobs", None)
+    raw_depth = getattr(args, "max_depth", None)
+    raw_timeout = getattr(args, "timeout", None)
+    eff_depth = raw_depth if raw_depth is not None else prefs.get("max_depth", 10)
+    eff_timeout = raw_timeout if raw_timeout is not None else prefs.get("timeout_sec", 1800)
+    if eff_depth < 0 or eff_timeout < 0:
+        print("[ERROR] --max-depth and --timeout must be >= 0", file=sys.stderr)
+        return 1
+
+    try:
+        cfg = RunConfig(
+            target_path=target,
+            output_dir=output_dir,
+            only_phases=only_phases,
+            skip_items=skip_items,
+            jobs=raw_jobs if raw_jobs is not None else (1 if low_mem else prefs.get("jobs", 2)),
+            jadx_jobs=raw_jjobs if raw_jjobs is not None else (1 if low_mem else prefs.get("jadx_jobs", 2)),
+            max_depth=eff_depth,
+            timeout_sec=eff_timeout,
+            java_xmx=getattr(args, "java_xmx", None) or ("1024m" if low_mem else prefs.get("java_xmx")),
+            resume=resume,
+            deobf=getattr(args, "deobf", False),
+            jadx_with_res=getattr(args, "jadx_with_res", False),
+            jadx_args=shlex.split(getattr(args, "jadx_args", "") or ""),
+            all_so=getattr(args, "all_so", False),
+            quiet=getattr(args, "quiet", False),
+            no_color=getattr(args, "no_color", False),
+            tools=tools,
+            user_prefs=prefs,
+        )
+    except ValueError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
 
     probe_state = WorkspaceState(root=output_dir, target_input=str(target))
     phases_to_run = resolve_phases(cfg, target, probe_state)
+    if any(p in phases_to_run for p in ("decode", "decompile", "frameworks")):
+        tools = discover_tools(prefs)
+        cfg.tools = tools
     if not phases_to_run:
         print("[ERROR] No phases left to run.", file=sys.stderr)
         return 1
 
-    if "decode" in phases_to_run and (not tools["apktool"].found or not tools["java"].found):
+    if "decode" in phases_to_run and (not tools.get("apktool") or not tools["apktool"].found or not tools.get("java") or not tools["java"].found):
         print("[ERROR] 'decode' phase requires java and apktool. Run 'dexsect doctor'.", file=sys.stderr)
         return 1
-    if "decompile" in phases_to_run and (not tools["jadx"].found or not tools["java"].found):
+    if "decompile" in phases_to_run and (not tools.get("jadx") or not tools["jadx"].found or not tools.get("java") or not tools["java"].found):
         print("[ERROR] 'decompile' phase requires java and jadx. Run 'dexsect doctor'.", file=sys.stderr)
         return 1
 
     t0 = time.time()
-    run_inspect = getattr(args, "inspect", False) or getattr(args, "report", False)
-    run_report = getattr(args, "report", False)
+    run_inspect, run_report, default_builtin = _resolve_default_pipeline_actions(args)
+    eff_run_lang = getattr(args, "lang", None) or prefs.get("default_lang", "en")
     if run_report:
-        _warn_unknown_locale(getattr(args, "lang", "en"), cfg.quiet)
+        _warn_unknown_locale(eff_run_lang, cfg.quiet)
     extra_stages = []
     if run_inspect:
         extra_stages.append("inspect")
@@ -1292,13 +1771,23 @@ def _main_impl(argv: Optional[List[str]] = None) -> int:
         )
         if rc == 0 and run_inspect:
             ctx = PipelineContext(cfg=cfg, state=state, ui=shared_ui)
-            r_paths = resolve_rule_tokens([x for x in getattr(args, "rules", "").split(",") if x.strip()])
+            raw_rule_tokens = [x for x in getattr(args, "rules", "").split(",") if x.strip()]
+            if not raw_rule_tokens and default_builtin:
+                raw_rule_tokens = ["builtin"]
+            missing_rules: List[str] = []
+            r_paths = resolve_rule_tokens(raw_rule_tokens, missing_out=missing_rules)
+            for mr in missing_rules:
+                warn_m = f"Rule pack not found: {mr}"
+                state.record_error("inspect", "custom_rules", warn_m)
+                shared_ui.push_event("WARN", warn_m)
             ins_res = InspectPlugin().execute(
                 ctx, profile=getattr(args, "profile", "standard"),
                 rule_paths=r_paths, deterministic=getattr(args, "deterministic", False),
             )
-            if run_report:
-                rpt_res = ReportPlugin().execute(ctx, formats=["all"], lang=getattr(args, "lang", "en"))
+            if ins_res.get("status") == "FAILED":
+                rc = 1
+            elif run_report:
+                rpt_res = ReportPlugin().execute(ctx, formats=["all"], lang=eff_run_lang)
     finally:
         shared_ui.stop()
 

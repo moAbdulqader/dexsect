@@ -66,7 +66,21 @@
     "class_method": "クラス / メソッド",
     "extra_meta": "構造化メタデータ",
     "close_btn": "閉じる",
-    "quick_id_hint": "カタログ ID で絞り込み（クリックで切替）:"
+    "quick_id_hint": "カタログ ID で絞り込み（クリックで切替）:",
+    "lbl_flags": "フラグ",
+    "no_cert_data": "証明書データなし",
+    "no_native_so": "ネイティブ .so なし",
+    "none_val": "なし",
+    "scope_ratio_fmt": "アプリ {app}% / サードパーティ {tp}%",
+    "showing_group_note": "{n} 件中 80 件を表示。全件はテーブル/カード表示またはエクスポートで確認。",
+    "invalid_regex": "無効な正規表現",
+    "lbl_unit": "ユニット",
+    "lbl_scope": "スコープ",
+    "lbl_confidence": "信頼度",
+    "lbl_layer": "レイヤー",
+    "lbl_hits": "出現数",
+    "lbl_class": "クラス",
+    "lbl_method": "メソッド"
   },
   "kpis": {
     "total_findings": "総検出数",
@@ -106,5 +120,38 @@
     "items_unit": "件（重複除外）",
     "no_findings": "このセクションに検出結果はありません。",
     "none": "なし"
+  },
+  "domains": {
+    "Application Identity": "アプリ識別情報",
+    "Assets & Files": "アセット・ファイル",
+    "Bundles & Embedded": "バンドル・組込APK",
+    "Code Intelligence": "コード解析",
+    "Components": "コンポーネント",
+    "Configuration & IDs": "設定・ID",
+    "Custom Rules": "カスタムルール",
+    "DEX & Smali": "DEX・Smali",
+    "Databases": "データベース",
+    "Frameworks": "フレームワーク",
+    "Intents & Deep Links": "Intent・ディープリンク",
+    "Native Libraries": "ネイティブライブラリ",
+    "Network & URLs": "ネットワーク・URL",
+    "Permissions": "権限",
+    "Resources": "リソース",
+    "Security Indicators": "セキュリティ指標",
+    "Signing & Integrity": "署名・整合性",
+    "Strings & Constants": "文字列・定数"
+  },
+  "diff": {
+    "title": "DexSect 差分比較レポート",
+    "hdr_suffix": "差分比較レポート",
+    "baseline": "比較元",
+    "target": "比較先",
+    "added_items": "追加項目",
+    "removed_items": "削除項目",
+    "scope_filter": "スコープ",
+    "search_ph": "追加・削除された検出結果を検索...",
+    "all_changes": "すべての変更 (+ と -)",
+    "added_only": "追加のみ (+)",
+    "removed_only": "削除のみ (-)"
   }
 }

@@ -19,6 +19,7 @@ class ReportPlugin(BaseAnalysisPlugin):
         ctx: PipelineContext,
         formats: Optional[List[str]] = None,
         out_dir: Optional[Path] = None,
+        out_file: Optional[Path] = None,
         lang: str = "en",
         include_noise: bool = False,
         full_json: bool = False,
@@ -27,7 +28,7 @@ class ReportPlugin(BaseAnalysisPlugin):
         analysis_dir = ctx.state.root / "10_Analysis"
         db_path = analysis_dir / "findings.db"
         summary_path = analysis_dir / "inspection_summary.json"
-        target_out = out_dir or ctx.state.report_dir
+        target_out = out_file.parent if (out_file is not None) else (out_dir or ctx.state.report_dir)
 
         if not db_path.is_file():
             raise FileNotFoundError(
@@ -56,9 +57,18 @@ class ReportPlugin(BaseAnalysisPlugin):
 
         db = FindingsDB(db_path, read_only=True)
         try:
+            single_file = out_file if (out_file is not None and len(fmts) == 1 and fmts[0] != "all") else None
+            if single_file is not None:
+                single_file.parent.mkdir(parents=True, exist_ok=True)
             files = generate_analysis_reports(ctx.state, db, summary_data, target_out, fmts, lang=lang, include_noise=include_noise, full_json=full_json)
             if "sarif" in fmts or "all" in fmts:
-                files["sarif"] = generate_sarif_report(ctx.state, db, target_out / "ANALYSIS_REPORT.sarif", include_noise=include_noise)
+                sarif_dest = single_file if (single_file is not None and fmts[0] == "sarif") else (target_out / "ANALYSIS_REPORT.sarif")
+                files["sarif"] = generate_sarif_report(ctx.state, db, sarif_dest, include_noise=include_noise)
+            if single_file is not None and fmts[0] in files and fmts[0] != "sarif":
+                gen_p = files[fmts[0]]
+                if gen_p.resolve() != single_file.resolve():
+                    gen_p.replace(single_file)
+                    files[fmts[0]] = single_file
             dur = round(time.time() - t0, 3)
             ui.inc_stat("success")
             ui.inc_stat("done")
