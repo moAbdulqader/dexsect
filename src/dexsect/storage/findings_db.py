@@ -409,25 +409,84 @@ class FindingsDB:
         return len(batch)
 
     @staticmethod
-    def _normalize_hash_path(raw_path: str, ws_root: Optional[Path]) -> str:
+    def _ws_prefixes(ws_root: Optional[Path]) -> List[str]:
+        if ws_root is None:
+            return []
+        seen: List[str] = []
+        for candidate in (ws_root, ws_root.resolve()):
+            raw = str(candidate).rstrip("/\\")
+            posix = raw.replace("\\", "/")
+            for item in (raw, posix):
+                if item and item not in seen:
+                    seen.append(item)
+        seen.sort(key=len, reverse=True)
+        return seen
+
+    @staticmethod
+    def _is_win_style(p: str) -> bool:
+        return (len(p) >= 2 and p[1] == ":" and p[0].isalpha()) or p.startswith("\\\\") or p.startswith("//")
+
+    @classmethod
+    def _normalize_hash_path(cls, raw_path: str, ws_root: Optional[Path]) -> str:
         if not raw_path:
             return ""
         if ws_root is None:
             return raw_path.replace("\\", "/")
-        ws_str = str(ws_root.resolve()).rstrip("/\\")
-        s = raw_path
-        if s.startswith(ws_str):
-            s = s[len(ws_str):].lstrip("/\\")
-        else:
-            s_posix = s.replace("\\", "/")
-            ws_posix = ws_str.replace("\\", "/")
-            if s_posix.startswith(ws_posix):
-                s = s_posix[len(ws_posix):].lstrip("/")
-        return s.replace("\\", "/")
+        uniq_prefixes = list(dict.fromkeys(p.replace("\\", "/") for p in cls._ws_prefixes(ws_root)))
+        candidates = [raw_path.replace("\\", "/")]
+        try:
+            p_obj = Path(raw_path)
+            if p_obj.is_absolute():
+                resolved = str(p_obj.resolve()).replace("\\", "/")
+                if resolved not in candidates:
+                    candidates.append(resolved)
+        except (OSError, ValueError, RuntimeError):
+            pass
+
+        for cand in candidates:
+            cand_win = cls._is_win_style(cand)
+            cand_low = cand.lower() if cand_win else ""
+            for pref in uniq_prefixes:
+                if cand == pref:
+                    return "."
+                if cand.startswith(pref + "/"):
+                    return cand[len(pref) + 1:]
+                if cand_win and cls._is_win_style(pref):
+                    pref_low = pref.lower()
+                    if cand_low == pref_low:
+                        return "."
+                    if cand_low.startswith(pref_low + "/"):
+                        return cand[len(pref) + 1:]
+        return candidates[0]
+
+    @classmethod
+    def _canonicalize_extra(cls, obj: Any, ws_root: Optional[Path], prefixes: List[str]) -> Any:
+        if isinstance(obj, dict):
+            return {k: cls._canonicalize_extra(v, ws_root, prefixes) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [cls._canonicalize_extra(v, ws_root, prefixes) for v in obj]
+        if isinstance(obj, str) and ws_root is not None:
+            norm_path = cls._normalize_hash_path(obj, ws_root)
+            if norm_path != obj.replace("\\", "/"):
+                return norm_path
+            out = obj
+            for pref in prefixes:
+                for variant in (pref, pref.replace("\\", "/")):
+                    if not variant:
+                        continue
+                    if cls._is_win_style(variant):
+                        v_low = variant.lower()
+                        idx = out.lower().find(v_low)
+                        while idx != -1:
+                            out = out[:idx] + "." + out[idx + len(variant):]
+                            idx = out.lower().find(v_low, idx + 1)
+                    elif variant in out:
+                        out = out.replace(variant, ".")
+            return out
+        return obj
 
     def compute_findings_hash(self, ws_root: Optional[Path] = None) -> str:
-        ws_norm = str(ws_root.resolve()).rstrip("/\\") if ws_root is not None else ""
-        ws_posix = ws_norm.replace("\\", "/")
+        ws_prefixes = self._ws_prefixes(ws_root)
         records: List[str] = []
         cur = self.conn.execute(
             "SELECT catalog_id, unit_id, COALESCE(layer, ''), COALESCE(scope, 'app'), "
@@ -439,14 +498,19 @@ class FindingsDB:
         for r in cur:
             rel_fp = self._normalize_hash_path(str(r[7]), ws_root)
             extra_raw = str(r[11])
-            if ws_norm and ws_norm in extra_raw:
-                extra_raw = extra_raw.replace(ws_norm, ".")
-            if ws_posix and ws_posix in extra_raw:
-                extra_raw = extra_raw.replace(ws_posix, ".")
             try:
-                extra_canon = json.dumps(json.loads(extra_raw), sort_keys=True, ensure_ascii=False)
+                parsed = json.loads(extra_raw)
+                extra_canon = json.dumps(
+                    self._canonicalize_extra(parsed, ws_root, ws_prefixes),
+                    sort_keys=True,
+                    ensure_ascii=False,
+                )
             except Exception:
                 extra_canon = extra_raw
+                for pref in ws_prefixes:
+                    for variant in (pref, pref.replace("\\", "/")):
+                        if variant and variant in extra_canon:
+                            extra_canon = extra_canon.replace(variant, ".")
             records.append("|".join([
                 str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]),
                 str(r[5]), str(r[6]), rel_fp, str(r[8]), str(r[9]), str(r[10]), extra_canon,
