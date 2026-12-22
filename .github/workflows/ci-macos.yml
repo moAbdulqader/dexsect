@@ -1,0 +1,29 @@
+name: DexSect macOS CI
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+jobs:
+  test-macos:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install --upgrade pip && pip install -e ".[dev]"
+      - run: pytest --cov=dexsect --cov-report=term-missing -v
+      - run: python -m unittest discover -s tests -v
+      - run: |
+          dexsect --version
+          dexsect --help
+          dexsect explain ACT-005
+          dexsect catalog --id ACT --format json
+          dexsect help query
+      - run: dexsect doctor || true
